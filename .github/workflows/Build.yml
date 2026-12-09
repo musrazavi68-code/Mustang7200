@@ -1,7 +1,9 @@
-name: Build Android APK
+name: Build ANIO Android and Web
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main, master]
   push:
     branches: [main, master]
 
@@ -17,9 +19,11 @@ jobs:
       - name: Unzip project
         working-directory: .
         run: |
-          ZIP=$(ls *.zip | head -n1)
+          ZIP=$(find . -maxdepth 1 -name '*.zip' -print -quit)
+          test -n "$ZIP"
           mkdir -p src
           unzip -o "$ZIP" -d src
+          test -f src/mustang720/pubspec.yaml
           ls src/mustang720
 
       - uses: actions/setup-java@v4
@@ -31,12 +35,13 @@ jobs:
         with:
           channel: stable
 
-      - name: Create Android platform
+      - name: Generate Android and Web platform folders
         run: |
           cp -r lib /tmp/lib_backup
           cp pubspec.yaml /tmp/pubspec_backup.yaml
-          flutter create . --platforms=android --org com.mustang720 --project-name mustang720
-          rm -rf lib && cp -r /tmp/lib_backup lib
+          flutter create . --platforms=android,web --org com.mustang720 --project-name mustang720
+          rm -rf lib
+          cp -r /tmp/lib_backup lib
           cp /tmp/pubspec_backup.yaml pubspec.yaml
 
       - name: Add INTERNET permission
@@ -45,9 +50,17 @@ jobs:
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
 
       - run: flutter pub get
-      - run: flutter build apk --release
+      - name: Build release APK
+        run: flutter build apk --release
+      - name: Build Web release
+        run: flutter build web --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: mustang720-apk
+          name: anio-android-apk
           path: src/mustang720/build/app/outputs/flutter-apk/app-release.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anio-web-build
+          path: src/mustang720/build/web/
