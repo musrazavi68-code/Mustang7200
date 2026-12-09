@@ -14,8 +14,14 @@ This branch records the first source-side redesign pass prepared from the suppli
 ## Existing capabilities retained
 RSS article ingestion, read/star states, offline archive, sorting/layout modes, Telegram public-channel reader, on-device extractive summaries, Sudoku, trivia, and existing game modules.
 
+## Build workflow update
+The proposed GitHub Actions workflow now includes Android APK and Flutter Web release builds, and uploads them as separate artifacts. It also adds pull-request validation as a trigger. This workflow change is in this draft PR; it has not yet been executed or validated by GitHub Actions.
+
 ## Important integration note
-The supplied repository currently stores the Flutter project as a ZIP build input (`mustang720.zip`). The prepared replacement archive is a binary artifact and must replace that ZIP as a binary upload; the GitHub text-file API cannot safely rewrite a ZIP archive as UTF-8 text. The prepared archive is available in this ChatGPT conversation as `ANIO_source_update.zip`.
+The repository still uses `mustang720.zip` as its build input. The prepared replacement archive `ANIO_source_update.zip` is available in the ChatGPT conversation, but it has not been uploaded as the repository's binary build input. The workflow therefore still builds the ZIP currently stored in the repository, not the prepared redesign archive.
 
 ## Not represented as completed
 Live weather integration, Instagram Stories, online channel administration, piano playback/haptics, and a full two-player UNO-themed Ludo implementation require separate service/API work and device testing. They are not marked complete by this phase.
+
+## Validation status
+No new APK or Web artifact has been produced from this PR yet. Do not treat this branch as a tested release or merge it as the completed ANIO app.
