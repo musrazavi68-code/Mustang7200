@@ -1,27 +1,47 @@
 # ANIO — Redesign phase 1
 
-This branch records the first source-side redesign pass prepared from the supplied Flutter source archive.
+## Source integration status
 
-## Included in the prepared source archive
+The redesigned Flutter source archive is prepared as `ANIO_source_update.zip` (27 files, approximately 58 KB compressed). It contains a Persian RTL home dashboard, ANIO branding, a navy/light-blue visual system, an animated assistant panel, trending-news cards, daily content, unread-news shortcuts, and an expanded RSS source catalogue.
+
+**Repository integration is still pending:** the archive is not yet committed at the repository root. The current repository contains only `mustang720.zip`. Until `ANIO_source_update.zip` is added to the branch, GitHub Actions will deliberately label build artifacts as `legacy-*`, not as a new ANIO release.
+
+## Current prepared source contents
+
 - Reworked Persian RTL home dashboard with ANIO identity and navy/light-blue visual language.
 - Animated robot assistant panel with rotating greetings and shortcuts to news and summaries.
 - Removed the old CONNECT-focused hero from the home dashboard.
-- Added visual trending-news cards using article images, category chips, and article navigation.
-- Added daily Quran verse and short wisdom card.
-- Added unread-news preview and shortcuts to news, AI summary, and games.
+- Trending-news cards using article images, category chips, and article navigation.
+- Daily Quran verse and short wisdom card.
+- Unread-news preview and shortcuts to news, AI summary, and games.
 - Expanded default RSS source catalogue with technology, culture/art, sports, employment, and general-news providers.
 
-## Existing capabilities retained
+## Existing capabilities retained in the source archive
+
 RSS article ingestion, read/star states, offline archive, sorting/layout modes, Telegram public-channel reader, on-device extractive summaries, Sudoku, trivia, and existing game modules.
 
-## Build workflow update
-The proposed GitHub Actions workflow now includes Android APK and Flutter Web release builds, and uploads them as separate artifacts. It also adds pull-request validation as a trigger. This workflow change is in this draft PR; it has not yet been executed or validated by GitHub Actions.
+## Build workflow improvements
 
-## Important integration note
-The repository still uses `mustang720.zip` as its build input. The prepared replacement archive `ANIO_source_update.zip` is available in the ChatGPT conversation, but it has not been uploaded as the repository's binary build input. The workflow therefore still builds the ZIP currently stored in the repository, not the prepared redesign archive.
+- Builds Android APK and Flutter Web as separate artifacts.
+- Runs on pull requests and pushes to the main branches.
+- Prefers `ANIO_source_update.zip` when it is present.
+- Falls back to `mustang720.zip` only with an explicit `legacy` artifact name.
+- Verifies the expected Flutter project path.
+- Runs Flutter tests when a `test/` directory exists.
+- Records the selected source archive and its SHA-256 digest in the Actions summary.
 
-## Not represented as completed
-Live weather integration, Instagram Stories, online channel administration, piano playback/haptics, and a full two-player UNO-themed Ludo implementation require separate service/API work and device testing. They are not marked complete by this phase.
+## Feature implementation still required
 
-## Validation status
-No new APK or Web artifact has been produced from this PR yet. Do not treat this branch as a tested release or merge it as the completed ANIO app.
+The following requested features are not yet complete and must not be represented as released:
+
+1. **Weather:** province/city selector, hourly and weekly forecasts, clear provider attribution, and separation of official station observations from model forecasts.
+2. **Two-player Ludo:** portrait-first responsive board, UNO-inspired visual theme, selectable stone/wood/glass/metal skins, local two-player mode, adaptive AI, turn rules, and full win/restart flows.
+3. **Virtual piano:** playable keys, multiple instrument themes, touch feedback, and audio lifecycle testing.
+4. **News source management:** add/edit/remove source URLs, source health checks, per-source article counts, and favorite sources.
+5. **Culture, art, jobs, and video:** dedicated category screens and source-specific parsing for the requested publishers.
+6. **Media reliability:** broken-image fallbacks, URL normalization, Persian text cleanup, and source-level diagnostics.
+7. **Release QA:** real Android device testing, browser testing at phone/tablet/desktop breakpoints, offline behavior, accessibility, and signed release configuration.
+
+## Release policy
+
+This pull request remains a draft. Do not merge it as a completed ANIO release until the redesigned source archive is integrated, the requested features are implemented, and the resulting APK/Web artifacts are tested.
