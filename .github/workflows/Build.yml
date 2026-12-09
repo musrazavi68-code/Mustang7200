@@ -7,6 +7,9 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,15 +19,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Unzip project
+      - name: Select and unpack source
+        id: source
         working-directory: .
+        shell: bash
         run: |
-          ZIP=$(find . -maxdepth 1 -name '*.zip' -print -quit)
-          test -n "$ZIP"
+          if [[ -f ANIO_source_update.zip ]]; then
+            ZIP=ANIO_source_update.zip
+            echo "artifact_suffix=anio" >> "$GITHUB_OUTPUT"
+            echo "source_kind=ANIO redesign source" >> "$GITHUB_OUTPUT"
+          elif [[ -f mustang720.zip ]]; then
+            ZIP=mustang720.zip
+            echo "artifact_suffix=legacy" >> "$GITHUB_OUTPUT"
+            echo "source_kind=legacy Mustang720 source (ANIO archive not yet committed)" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Neither ANIO_source_update.zip nor mustang720.zip exists at repository root."
+            exit 1
+          fi
+          echo "Selected source: $ZIP"
+          echo "source_zip=$ZIP" >> "$GITHUB_OUTPUT"
+          sha256sum "$ZIP" | tee source-archive.sha256
           mkdir -p src
-          unzip -o "$ZIP" -d src
+          unzip -oq "$ZIP" -d src
           test -f src/mustang720/pubspec.yaml
-          ls src/mustang720
+          echo "Source selected: $ZIP" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source type: ${{ steps.source.outputs.source_kind }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256:" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$ZIP" >> "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/setup-java@v4
         with:
@@ -49,18 +70,44 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
 
-      - run: flutter pub get
+      - name: Resolve Flutter dependencies
+        run: flutter pub get
+
+      - name: Run available tests
+        run: |
+          if [[ -d test ]]; then
+            flutter test
+          else
+            echo "No Flutter test/ directory exists; automated widget tests skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Build release APK
         run: flutter build apk --release
+
       - name: Build Web release
         run: flutter build web --release
 
       - uses: actions/upload-artifact@v4
         with:
-          name: anio-android-apk
+          name: ${{ steps.source.outputs.artifact_suffix }}-android-apk
           path: src/mustang720/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
         with:
-          name: anio-web-build
+          name: ${{ steps.source.outputs.artifact_suffix }}-web-build
           path: src/mustang720/build/web/
+          if-no-files-found: error
+
+      - name: Publish source verification details
+        if: always()
+        working-directory: .
+        run: |
+          {
+            echo "## Build provenance"
+            echo "- Source archive: ${{ steps.source.outputs.source_zip || 'not selected' }}"
+            echo "- Source type: ${{ steps.source.outputs.source_kind || 'unknown' }}"
+            if [[ -f source-archive.sha256 ]]; then
+              echo "- SHA-256: $(cut -d ' ' -f 1 source-archive.sha256)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
