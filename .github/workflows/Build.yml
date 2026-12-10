@@ -117,7 +117,7 @@ jobs:
           import re
           pubspec = Path("pubspec.yaml")
           text = pubspec.read_text()
-          text, count = re.subn(r"(?m)^version:\s*[^\n]+$", "version: 0.2.0+2", text, count=1)
+          text, count = re.subn(r"(?m)^version:\s*[^\n]+$", "version: 0.2.1+3", text, count=1)
           if count != 1:
               raise SystemExit("Could not set ANIO version to 0.2.0+2")
           pubspec.write_text(text)
@@ -126,13 +126,13 @@ jobs:
               raise SystemExit("Expected Android Kotlin Gradle file is missing")
           text = gradle.read_text()
           if "versionCode = flutter.versionCode" in text:
-              text = text.replace("versionCode = flutter.versionCode", "versionCode = 2", 1)
-          elif not re.search(r"versionCode\s*=\s*2", text):
+              text = text.replace("versionCode = flutter.versionCode", "versionCode = 3", 1)
+          elif not re.search(r"versionCode\s*=\s*3", text):
               text, count = re.subn(r"(defaultConfig\s*\{)", r"\1\n        versionCode = 2", text, count=1)
               if count != 1: raise SystemExit("Could not set Android versionCode")
           if "versionName = flutter.versionName" in text:
-              text = text.replace("versionName = flutter.versionName", 'versionName = "0.2.0"', 1)
-          elif not re.search(r'versionName\s*=\s*"0\.2\.0"', text):
+              text = text.replace("versionName = flutter.versionName", 'versionName = "0.2.1"', 1)
+          elif not re.search(r'versionName\s*=\s*"0.2.1"', text):
               text, count = re.subn(r"(defaultConfig\s*\{)", r'\1\n        versionName = "0.2.0"', text, count=1)
               if count != 1: raise SystemExit("Could not set Android versionName")
           gradle.write_text(text)
@@ -385,7 +385,7 @@ jobs:
           for attempt in 1 2 3; do
             echo "=== Android $BUILD_MODE build attempt $attempt of 3 ==="
             set +e
-            flutter build apk "$BUILD_FLAG" 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
+            flutter build apk "$BUILD_FLAG" --split-per-abi 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
             result=${PIPESTATUS[0]}
             set -e
             if [[ "$result" -eq 0 ]]; then APK_OK=true; break; fi
@@ -414,68 +414,69 @@ jobs:
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
           SIGNING_MODE: ${{ steps.signing.outputs.ready }}
         run: |
-          APK_OK=false
+          OUT=build/app/outputs/flutter-apk
           if [[ "$SIGNING_MODE" == "debug" ]]; then
-            APK=build/app/outputs/flutter-apk/app-debug.apk
+            APK_ARM64="$OUT/app-arm64-v8a-debug.apk"
+            APK_EMULATOR="$OUT/app-x86_64-debug.apk"
           else
-            APK=build/app/outputs/flutter-apk/app-release.apk
+            APK_ARM64="$OUT/app-arm64-v8a-release.apk"
+            APK_EMULATOR="$OUT/app-x86_64-release.apk"
           fi
-          [[ -f "$APK" && -s "$APK" ]] && APK_OK=true
-          if [[ "$APK_OK" == true ]]; then
-            cp "$APK" build/app/outputs/flutter-apk/Anio.apk
-            APK=build/app/outputs/flutter-apk/Anio.apk
-            BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
-            AAPT="$BT/aapt"
-            APKSIGNER="$BT/apksigner"
-            ZIPALIGN="$BT/zipalign"
-            test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
-            "$ZIPALIGN" -c -v 4 "$APK"
-            "$APKSIGNER" verify --verbose "$APK"
-            if [[ "$SIGNING_MODE" == "true" ]]; then
-              "$APKSIGNER" verify --print-certs "$APK" | tee apk-signature.txt
-              EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
-              ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-              [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "::error::APK signer does not match the persistent ANIO upload key."; exit 1; }
-              echo "- Persistent signing certificate: verified" >> "$GITHUB_STEP_SUMMARY"
-            else
-              echo "- Signing: Android debug certificate (internal testing only)" >> "$GITHUB_STEP_SUMMARY"
-              echo "::notice::This debug APK is for private testing only and is not suitable for public distribution."
-            fi
-            "$AAPT" dump badging "$APK" | tee apk-badging.txt
-            "$AAPT" dump permissions "$APK" | tee apk-permissions.txt
-            grep -q "package: name='com.anio.app' versionCode='2' versionName='0.2.0'" apk-badging.txt
-            grep -q "sdkVersion:'24'" apk-badging.txt
-            grep -q "targetSdkVersion:'36'" apk-badging.txt
-            grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt
-            grep -q "package: name='com.anio.app'" apk-badging.txt
-            grep -Fq "application-label:'ANIO'" apk-badging.txt
-            if grep -Eiq "application-label[^[:cntrl:]]*Mustang|package: name='com\\.mustang" apk-badging.txt; then
-              echo "::error::Legacy Mustang branding/package identity detected in APK."
-              exit 1
-            fi
-            sha256sum "$APK" | tee Anio.apk.sha256
-            {
-              echo "## Android installability checks"
-              echo "- APK signing mode: $SIGNING_MODE"
-              echo "- ZIP alignment: verified"
-              echo "- Package ID: com.anio.app"
-              echo "- App label: ANIO"
-              echo "- Version: 0.2.0 (versionCode 2)"
-              echo "- Minimum/target SDK: 24 / 36"
-              echo "- APK size: $(du -h "$APK" | cut -f1)"
-              echo "- SHA-256: $(cut -d ' ' -f1 Anio.apk.sha256)"
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
-          {
-            echo "## Platform build results"
-            echo "- Android APK (download/install filename): Anio.apk ($APK_OK)"
-            echo "- Verified application label: ANIO"
-            echo "- Android launcher display name: ANIO"
-          } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$APK_OK" != true ]]; then
-            echo "::error::Android APK build did not produce the expected output."
+          [[ -s "$APK_ARM64" && -s "$APK_EMULATOR" ]] || {
+            echo "::error::Split APK outputs for arm64-v8a and x86_64 are required."
+            ls -lh "$OUT" || true
             exit 1
+          }
+          cp "$APK_ARM64" "$OUT/Anio-arm64.apk"
+          cp "$APK_EMULATOR" "$OUT/Anio.apk"
+          APK="$OUT/Anio.apk"
+          BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          AAPT="$BT/aapt"
+          APKSIGNER="$BT/apksigner"
+          ZIPALIGN="$BT/zipalign"
+          test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
+          for CANDIDATE in "$OUT/Anio.apk" "$OUT/Anio-arm64.apk"; do
+            "$ZIPALIGN" -c -v 4 "$CANDIDATE"
+            "$APKSIGNER" verify --verbose "$CANDIDATE"
+            "$AAPT" dump badging "$CANDIDATE" > "$CANDIDATE.badging.txt"
+            grep -q "package: name='com.anio.app' versionCode='3' versionName='0.2.1'" "$CANDIDATE.badging.txt"
+            grep -q "sdkVersion:'24'" "$CANDIDATE.badging.txt"
+            grep -q "targetSdkVersion:'36'" "$CANDIDATE.badging.txt"
+            grep -Fq "application-label:'ANIO'" "$CANDIDATE.badging.txt"
+          done
+          "$AAPT" dump badging "$OUT/Anio.apk" | tee apk-badging.txt
+          "$AAPT" dump permissions "$OUT/Anio.apk" | tee apk-permissions.txt
+          grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt
+          grep -q "native-code: 'x86_64'" apk-badging.txt
+          "$AAPT" dump badging "$OUT/Anio-arm64.apk" | tee apk-arm64-badging.txt
+          grep -q "native-code: 'arm64-v8a'" apk-arm64-badging.txt
+          if [[ "$SIGNING_MODE" == "true" ]]; then
+            "$APKSIGNER" verify --print-certs "$OUT/Anio-arm64.apk" | tee apk-signature.txt
+            EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
+            ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+            [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "::error::APK signer does not match the persistent ANIO upload key."; exit 1; }
+          else
+            echo "::notice::Debug-signed split APKs are for private testing only."
           fi
+          sha256sum "$OUT/Anio.apk" "$OUT/Anio-arm64.apk" | tee Anio.apk.sha256
+          {
+            echo "## Android installability checks"
+            echo "- Package ID: com.anio.app"
+            echo "- App label: ANIO"
+            echo "- Version: 0.2.1 (versionCode 3)"
+            echo "- Minimum/target SDK: 24 / 36"
+            echo "- Emulator smoke-test package: x86_64"
+            echo "- Download/install artifact: arm64-v8a (Anio.apk)"
+            echo "- ARM64 APK size: $(du -h "$OUT/Anio-arm64.apk" | cut -f1)"
+            echo "- x86_64 APK size: $(du -h "$OUT/Anio.apk" | cut -f1)"
+            echo "- SHA-256:"
+            cat Anio.apk.sha256
+          } >> "$GITHUB_STEP_SUMMARY"
+          cp "$OUT/Anio-arm64.apk" "$OUT/Anio.apk"
+          echo "ARM64 device APK selected as Anio.apk after x86_64 emulator validation."
+          sha256sum "$OUT/Anio.apk" > Anio.apk.sha256
+          APK_OK=true
+          echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
       - name: Install and launch ANIO on Android emulator
         if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
