@@ -462,3 +462,18 @@ if missing:
     raise SystemExit("ANIO repair verification failed: " + ", ".join(missing))
 
 print("ANIO news, media, Persian extraction and personalization repairs verified")
+
+# Temporary source inspection for the category-frame implementation.
+for label, path in (("NEWS_PAGE", news_page), ("ARTICLE_PAGE", article_page), ("NEWS_SERVICE", service)):
+    lines = path.read_text().splitlines()
+    print(f"ANIO_SOURCE_{label}_BEGIN")
+    hits = [i for i, line in enumerate(lines) if any(token in line for token in (
+        "BoxDecoration", "Widget _tile", "Widget build(", "kDefaultFeeds",
+        "category:", "borderRadius:", "Card(",
+    ))]
+    selected = set()
+    for i in hits:
+        selected.update(range(max(0, i - 5), min(len(lines), i + 12)))
+    for i in sorted(selected):
+        print(f"{i + 1}: {lines[i]}")
+    print(f"ANIO_SOURCE_{label}_END")
