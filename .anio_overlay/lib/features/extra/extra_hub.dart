@@ -71,27 +71,133 @@ class _WeatherPageState extends State<WeatherPage> {
 
 class LudoPage extends StatefulWidget { const LudoPage({super.key}); @override State<LudoPage> createState()=>_LudoPageState(); }
 class _LudoPageState extends State<LudoPage> {
-  int red=0,blue=0,turn=0,dice=1; bool ai=true,busy=false; final rng=Random();
-  Future<void> roll() async {
-    if(busy||red>=30||blue>=30)return;
-    setState(()=>busy=true); await Future.delayed(const Duration(milliseconds:300));
-    final n=rng.nextInt(6)+1;
-    setState(() { dice=n; if(turn==0){red=min(30,red+n);}else{blue=min(30,blue+n);} if(n!=6)turn=1-turn; busy=false; });
-    if(ai&&turn==1&&red<30&&blue<30){await Future.delayed(const Duration(milliseconds:600));final x=rng.nextInt(6)+1;if(mounted)setState(() { dice=x; blue=min(30,blue+x); if(x!=6)turn=0; });}
+  int red = 0, blue = 0, turn = 0, dice = 1;
+  bool ai = true, busy = false;
+  final rng = Random();
+
+  int _humanRoll() => rng.nextInt(6) + 1;
+
+  // Gentle catch-up weighting for the first adaptive opponent prototype.
+  int _aiRoll() {
+    final behindBy = red - blue;
+    if (behindBy >= 8 && rng.nextInt(5) == 0) return 6;
+    return _humanRoll();
   }
-  Widget track(String name,int v,Color color)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('$name  $v/30',style:const TextStyle(color:Colors.white)),const SizedBox(height:6),LinearProgressIndicator(value:v/30,minHeight:16,color:color,backgroundColor:Colors.white12)]);
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('منچ دونفره')),body:ListView(padding:const EdgeInsets.all(16),children:[
-    SwitchListTile(title:const Text('حریف هوشمند'),subtitle:const Text('خاموش: بازی دونفره روی یک دستگاه'),value:ai,onChanged:(v)=>setState(()=>ai=v)),
-    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(children:[
-      Text('نوبت ${turn==0?'قرمز':'آبی'}',style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w900)),
-      track('بازیکن قرمز',red,Colors.redAccent),const SizedBox(height:15),track(ai?'هوش مصنوعی':'بازیکن آبی',blue,Colors.lightBlueAccent),
-      const SizedBox(height:18),Text('🎲 $dice',style:const TextStyle(color:Colors.white,fontSize:34)),
-      FilledButton(onPressed:busy||red>=30||blue>=30?null:roll,child:const Text('پرتاب تاس')),
-      if(red>=30||blue>=30)Text(red>=30?'قرمز برنده شد!':'آبی برنده شد!',style:const TextStyle(color:Colors.amber,fontWeight:FontWeight.bold)),
-      TextButton(onPressed:()=>setState(() { red=0; blue=0; turn=0; dice=1; }),child:const Text('شروع دوباره',style:TextStyle(color:Colors.white))),
-    ])),
-    const Text('نمونه اولیه قابل‌بازی با مسیر امتیازی ۳۰ خانه‌ای؛ قوانین کامل تخته منچ، چهار مهره و برخورد مهره‌ها هنوز تکمیل نشده است.',style:TextStyle(color:Colors.grey,fontSize:11)),
-  ]));
+
+  Future<void> roll() async {
+    if (busy || red >= 30 || blue >= 30 || (ai && turn == 1)) return;
+    setState(() => busy = true);
+
+    final playerRoll = _humanRoll();
+    if (!mounted) return;
+    setState(() {
+      dice = playerRoll;
+      red = min(30, red + playerRoll);
+      if (playerRoll != 6) turn = 1;
+    });
+
+    // In human-vs-human mode the next player rolls manually.
+    // In AI mode, the opponent completes its turn here, including a six bonus.
+    if (ai && red < 30 && turn == 1) {
+      do {
+        await Future.delayed(const Duration(milliseconds: 550));
+        if (!mounted) return;
+        final aiRoll = _aiRoll();
+        setState(() {
+          dice = aiRoll;
+          blue = min(30, blue + aiRoll);
+          if (aiRoll != 6) turn = 0;
+        });
+      } while (mounted && ai && turn == 1 && red < 30 && blue < 30);
+    }
+
+    if (mounted) setState(() => busy = false);
+  }
+
+  Widget track(String name, int value, Color color) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('$name  $value/30', style: const TextStyle(color: Colors.white)),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: value / 30,
+            minHeight: 16,
+            color: color,
+            backgroundColor: Colors.white12,
+          ),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('منچ دونفره')),
+        body: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            SwitchListTile(
+              title: const Text('حریف هوشمند تطبیقی (آزمایشی)'),
+              subtitle: const Text('خاموش: بازی دونفره روی یک دستگاه'),
+              value: ai,
+              onChanged: busy ? null : (value) => setState(() {
+                ai = value;
+                turn = 0;
+              }),
+            ),
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: navy,
+                borderRadius: BorderRadius.circular(22),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    red >= 30 || blue >= 30
+                        ? 'پایان بازی'
+                        : 'نوبت ${turn == 0 ? 'قرمز' : (ai ? 'هوش مصنوعی' : 'آبی')}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  track('بازیکن قرمز', red, Colors.redAccent),
+                  const SizedBox(height: 15),
+                  track(ai ? 'هوش مصنوعی' : 'بازیکن آبی', blue, Colors.lightBlueAccent),
+                  const SizedBox(height: 18),
+                  Text('🎲 $dice', style: const TextStyle(color: Colors.white, fontSize: 34)),
+                  FilledButton(
+                    onPressed: busy || red >= 30 || blue >= 30 || (ai && turn == 1)
+                        ? null
+                        : roll,
+                    child: Text(busy ? 'در حال بازی...' : 'پرتاب تاس'),
+                  ),
+                  if (red >= 30 || blue >= 30)
+                    Text(
+                      red >= 30 ? 'بازیکن قرمز برنده شد!' : (ai ? 'هوش مصنوعی برنده شد!' : 'بازیکن آبی برنده شد!'),
+                      style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold),
+                    ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () => setState(() {
+                              red = 0;
+                              blue = 0;
+                              turn = 0;
+                              dice = 1;
+                            }),
+                    child: const Text('شروع دوباره', style: TextStyle(color: Colors.white)),
+                  ),
+                ],
+              ),
+            ),
+            const Text(
+              'این نسخه مسیر امتیازی ۳۰ خانه‌ای است. نوبت‌دهی و تاس اضافه در حالت حریف هوشمند اصلاح شده؛ تخته کامل منچ، چهار مهره، برخوردها و قوانین استاندارد هنوز در مرحله تکمیل هستند.',
+              style: TextStyle(color: Colors.grey, fontSize: 11),
+            ),
+          ],
+        ),
+      );
 }
 
 class PianoPage extends StatefulWidget { const PianoPage({super.key}); @override State<PianoPage> createState()=>_PianoPageState(); }
