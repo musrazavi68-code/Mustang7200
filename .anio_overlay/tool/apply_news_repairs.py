@@ -134,6 +134,7 @@ service.write_text(data)
 # Shared image component: original image -> publisher favicon -> local placeholder.
 image_widget = r"""import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'article_media_utils.dart';
 
 class ArticleImage extends StatelessWidget {
   final String? imageUrl;
@@ -141,11 +142,7 @@ class ArticleImage extends StatelessWidget {
   final BoxFit fit;
   const ArticleImage({super.key, required this.imageUrl, required this.articleUrl, this.fit = BoxFit.cover});
 
-  String? get _favicon {
-    final uri = Uri.tryParse(articleUrl);
-    if (uri == null || !uri.hasAuthority) return null;
-    return 'https://www.google.com/s2/favicons?domain=${uri.host}&sz=128';
-  }
+  String? get _favicon => publisherFaviconUrl(articleUrl);
 
   Widget _fallback(BuildContext context) => Container(
     color: const Color(0xFF24415F),
