@@ -181,10 +181,10 @@ jobs:
                   raise SystemExit("ANIO upload keystore is unexpectedly small.")
               (android / "app" / "anio-upload-key.jks").write_bytes(raw)
               props = (
-                  "storeFile=app/anio-upload-key.jks\\n"
-                  f"storePassword={values['ANIO_KEYSTORE_PASSWORD']}\\n"
-                  f"keyAlias={values['ANIO_KEY_ALIAS']}\\n"
-                  f"keyPassword={values['ANIO_KEY_PASSWORD']}\\n"
+                  "storeFile=app/anio-upload-key.jks\n"
+                  f"storePassword={values['ANIO_KEYSTORE_PASSWORD']}\n"
+                  f"keyAlias={values['ANIO_KEY_ALIAS']}\n"
+                  f"keyPassword={values['ANIO_KEY_PASSWORD']}\n"
               )
               (android / "key.properties").write_text(props)
               print("Persistent ANIO upload signing key configured.")
@@ -195,10 +195,10 @@ jobs:
           if "keystorePropertiesFile" not in text:
               text = text.replace(
                   "plugins {",
-                  "import java.util.Properties\\n\\nplugins {",
+                  "import java.util.Properties\n\nplugins {",
                   1
               )
-              marker = "}\\n\\nandroid {"
+              marker = "}\n\nandroid {"
               setup = """}
 
           val keystorePropertiesFile = rootProject.file("key.properties")
@@ -211,7 +211,7 @@ jobs:
               if marker not in text:
                   raise SystemExit("Could not locate generated Android Gradle android block.")
               text = text.replace(marker, setup, 1)
-              marker = "    buildTypes {\\n        release {\\n            signingConfig = signingConfigs.getByName(\\"debug\\")\\n        }\\n    }"
+              marker = "    buildTypes {\n        release {\n            signingConfig = signingConfigs.getByName(\\"debug\\")\n        }\n    }"
               replacement = """    signingConfigs {
                   if (keystorePropertiesFile.exists()) {
                       create("anioRelease") {
@@ -392,7 +392,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/anio-source-audit"
           tar -czf "$RUNNER_TEMP/anio-source-audit/ANIO-Android-Source-Audit.tar.gz" \
-            --exclude='build' --exclude='.dart_tool' --exclude='.git' \
+            --exclude='build' --exclude='.dart_tool' --exclude='.git' --exclude='key.properties' --exclude='*.jks' \
             --exclude='ios' --exclude='web' --exclude='macos' --exclude='windows' --exclude='linux' \
             -C src/mustang720 .
 
