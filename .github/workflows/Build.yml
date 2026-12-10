@@ -226,22 +226,28 @@ jobs:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
           ANIO_KEY_PASSWORD: ${{ secrets.ANIO_KEY_PASSWORD }}
+          REQUESTED_BUILD_MODE: ${{ github.event.inputs.build_mode || 'debug' }}
         run: |
           python3 - <<'PY'
           import base64, os, re
           from pathlib import Path
           names = ["ANIO_UPLOAD_KEYSTORE_BASE64", "ANIO_KEYSTORE_PASSWORD", "ANIO_KEY_ALIAS", "ANIO_KEY_PASSWORD"]
           values = {name: os.environ.get(name, "") for name in names}
+          requested_mode = os.environ.get("REQUESTED_BUILD_MODE", "debug").strip().lower()
+          if requested_mode not in {"debug", "release"}:
+              raise SystemExit("Unsupported ANIO build mode; choose debug or release.")
+          if requested_mode == "debug":
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("ready=debug\\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  summary.write("## Android test packaging\\n- Status: DEBUG-signed internal test APK.\\n- This artifact is for private device testing only; do not publish it.\\n")
+              print("ANIO DEBUG test build explicitly selected. Release signing is not used.")
+              raise SystemExit(0)
           configured = [bool(value) for value in values.values()]
           if any(configured) and not all(configured):
               raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
           if not any(configured):
-              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("ready=debug\n")
-              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  summary.write("## Android test packaging\n- Status: creating a DEBUG-signed installable test APK.\n- This build is for private device testing only; it is not a release artifact and must not be published.\n- Configure a persistent signing key only when preparing a public release.\n")
-              print("ANIO test mode: persistent release secrets are absent; a DEBUG-signed internal test APK will be built. Do not publish this APK.")
-              raise SystemExit(0)
+              raise SystemExit("ANIO RELEASE requested but signing secrets are missing. Choose debug for private testing or configure the persistent release key.")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("ready=true\n")
           android = Path("android")
