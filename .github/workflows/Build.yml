@@ -96,14 +96,14 @@ jobs:
           if not p.exists():
               raise SystemExit("Android app Gradle file not found")
           s = p.read_text()
-          s, n_ns = re.subn(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.anio.app"', s, count=1)
-          s, n_id = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.anio.app"', s, count=1)
+          s, n_ns = re.subn(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.anio.app"', s, count=1)
+          s, n_id = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.anio.app"', s, count=1)
           if n_id == 0:
-              s, n_id = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.anio.app"', s, count=1)
+              s, n_id = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.anio.app"', s, count=1)
           if n_id != 1:
               raise SystemExit("Could not set Android applicationId to com.anio.app")
           if n_ns == 0:
-              s, n_ns = re.subn(r'namespace\\s+"[^"]+"', 'namespace "com.anio.app"', s, count=1)
+              s, n_ns = re.subn(r'namespace\s+"[^"]+"', 'namespace "com.anio.app"', s, count=1)
           p.write_text(s)
           print("Android applicationId: com.anio.app")
           PY
@@ -120,7 +120,7 @@ jobs:
           s = p.read_text()
           s, count = re.subn(r'android:label="[^"]*"', 'android:label="ANIO"', s, count=1)
           if count == 0:
-              s, count = re.subn(r'<application\\b', '<application android:label="ANIO"', s, count=1)
+              s, count = re.subn(r'<application\b', '<application android:label="ANIO"', s, count=1)
           if count != 1:
               raise SystemExit("Could not set the Android app label to ANIO")
           p.write_text(s)
