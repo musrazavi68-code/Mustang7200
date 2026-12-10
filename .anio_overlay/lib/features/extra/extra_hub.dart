@@ -456,7 +456,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   Future<void> add()async{
     final u=parseFeedUri(url.text);
     if(title.text.trim().isEmpty||u==null){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https بدون اطلاعات ورود وارد کن.')));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی HTTPS معتبر بدون اطلاعات ورود وارد کن.')));
       return;
     }
     if(newsService.feeds.any((feed)=>feed.url==u.toString())){
@@ -474,7 +474,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
       final parsed=parseFeedUri(u.text);
       final cleanTitle=t.text.trim();
       if(cleanTitle.isEmpty||parsed==null){
-        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https بدون اطلاعات ورود لازم است.')));
+        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی HTTPS معتبر بدون اطلاعات ورود لازم است.')));
       }else if(newsService.feeds.any((feed)=>feed.id!=f.id&&feed.url==parsed.toString())){
         if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('این نشانی قبلاً برای منبع دیگری ثبت شده است.')));
       }else{
