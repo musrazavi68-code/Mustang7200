@@ -60,11 +60,13 @@ Do not send any of these values in chat. Configure all four together. A partial 
 
 ## 4. Trigger and verify a release
 
-After saving all four secrets, open:
+**This section is not needed for the current private testing phase.** The workflow defaults to a DEBUG-signed APK when `build_mode=debug` is selected. Do not create or register a keystore just to install and test the app. A debug APK is not for public distribution and may not update an app installed with a different signing certificate.
+
+Only when you decide to publish ANIO, after saving all four secrets, open:
 
 https://github.com/musrazavi68-code/Mustang7200/actions
 
-Run **Build ANIO Android APK** on branch `anio-redesign-phase-1` using **Run workflow**, or make a normal source commit to trigger the workflow.
+Run **Build ANIO Android APK** on branch `anio-redesign-phase-1` using **Run workflow**, choose `build_mode=release`, and start the workflow. For private testing, leave the mode as `debug` and do not configure signing secrets.
 
 The workflow now validates the keystore, store password, alias, and private-key entry before enabling release packaging. It then builds a release APK, checks ZIP alignment and the APK certificate against the permanent keystore, and verifies the ANIO package identity and required Android metadata.
 
@@ -76,4 +78,4 @@ Always sign every future update with this same keystore and alias. Increment And
 
 ## Current repository state
 
-The signing workflow is configured to refuse debug signing and to skip APK packaging when all four secrets are absent. It fails closed when only some secrets are present. Repository Actions secrets are not readable through the source-code API, so their presence must be confirmed by a workflow run; do not infer configuration from a successful analysis/test job.
+The workflow defaults to a DEBUG-signed internal-test APK and does not read or require release secrets in debug mode. Release mode requires all four secrets, validates the keystore, and refuses to fall back to debug signing. Do not configure release signing until publication is intended. Repository Actions secrets are not readable through the source-code API, so their presence must be confirmed by a workflow run; do not infer configuration from a successful analysis/test job.
