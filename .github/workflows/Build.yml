@@ -189,6 +189,26 @@ jobs:
           echo "ANIO image and media repair revision: 2"
           flutter pub get
 
+      - name: Configure resilient Gradle dependency mirrors
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.gradle/init.d"
+          cat > "$HOME/.gradle/init.d/anio-repositories.gradle" <<'GRADLE'
+          allprojects {
+              buildscript {
+                  repositories {
+                      maven { url = uri("https://repo1.maven.org/maven2") }
+                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+                  }
+              }
+              repositories {
+                  maven { url = uri("https://repo1.maven.org/maven2") }
+                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+              }
+          }
+          GRADLE
+          echo "Configured Maven Central fallback mirrors for transient 429 responses."
+
       - name: Automatic Dart repair and static analysis
         run: |
           chmod +x tool/auto_repair.sh
