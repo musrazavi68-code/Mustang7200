@@ -81,7 +81,9 @@ jobs:
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
 
       - name: Resolve Flutter dependencies
-        run: flutter pub get
+        run: |
+          echo "ANIO image and media repair revision: 2"
+          flutter pub get
 
       - name: Automatic Dart repair and static analysis
         run: |
