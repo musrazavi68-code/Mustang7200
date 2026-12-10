@@ -54,7 +54,8 @@ class TelegramService extends ChangeNotifier {
 
   Future<void> _loadCache() async {
     if (_loaded) return;
-    _loaded = true;
+    // Mark loaded only after storage succeeds, so a transient storage error
+    // does not permanently disable future cache-loading attempts.
     final prefs = await SharedPreferences.getInstance();
     channels = prefs.getStringList(_channelsKey) ?? [];
     final raw = prefs.getString(_messagesKey);
@@ -72,6 +73,7 @@ class TelegramService extends ChangeNotifier {
         messages = [];
       }
     }
+    _loaded = true;
   }
 
   String? _normalizeChannel(String raw) {
@@ -128,14 +130,35 @@ class TelegramService extends ChangeNotifier {
             final time = DateTime.tryParse(dateNode?.attributes['datetime'] ?? '') ??
                 DateTime.now();
             final href = node.querySelector('a.tgme_widget_message_date')?.attributes['href'];
+            final postId = node.querySelector('.tgme_widget_message')?.attributes['data-post'];
             final imageNode = node.querySelector('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb');
             final style = imageNode?.attributes['style'] ?? '';
             final imageMatch = RegExp(r'''url\(['"]?(.*?)['"]?\)''').firstMatch(style);
             final image = imageMatch?.group(1);
             if (text.isEmpty && image == null) continue;
+
+            // Telegram normally exposes a permalink; data-post is a stable
+            // fallback. Never collapse multiple posts onto the channel URL.
+            final parsedHref = Uri.tryParse(href ?? '');
+            final safeHref = parsedHref != null &&
+                    parsedHref.scheme == 'https' &&
+                    parsedHref.host == 't.me' &&
+                    parsedHref.pathSegments.length >= 2
+                ? parsedHref.toString()
+                : null;
+            final stablePostId = postId != null &&
+                    RegExp('^' + RegExp.escape(channel) + r'/\d+$').hasMatch(postId)
+                ? 'https://t.me/$postId'
+                : null;
+            final messageId = safeHref ?? stablePostId;
+            if (messageId == null) {
+              // A message without a stable identity cannot be safely merged
+              // with the offline cache; skip it rather than overwrite others.
+              continue;
+            }
             collected.add(TelegramMessage(
               channel: channel,
-              id: href != null && href.startsWith('http') ? href : 'https://t.me/$channel',
+              id: messageId,
               text: text,
               image: image,
               time: time,
