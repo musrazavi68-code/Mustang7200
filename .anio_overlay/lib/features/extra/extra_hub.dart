@@ -82,7 +82,7 @@ class _WeatherPageState extends State<WeatherPage> {
   Future<void> load() async {
     final generation=++_loadGeneration;
     final requestedCity=city;
-    setState(() { busy=true; error=null; });
+    setState(() { busy=true; error=null; weather=null; });
     try {
       final g=await http.get(Uri.https('geocoding-api.open-meteo.com','/v1/search',{'name':requestedCity,'count':'1','language':'fa','format':'json'})).timeout(const Duration(seconds:15));
       if(g.statusCode!=200) throw Exception('خطای سرویس مکان‌یابی (${g.statusCode})');
