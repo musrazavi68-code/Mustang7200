@@ -61,3 +61,20 @@ Implementation and automated regression coverage have been extended on branch `a
 5. **Responsive/accessibility QA — partial:** breakpoint classification tests cover compact phones, large phones, tablet/split widths, and desktop/foldable-expanded widths. Full visual layout, font scaling, RTL screen-reader semantics, contrast, focus traversal, and touch-target inspection still require device and accessibility testing.
 
 Do not mark the five tracks fully complete solely from analyzer/test success. The latest CI run must pass, and physical-device/network/accessibility checks remain outstanding where stated.
+
+## Workflow failure review and evaluator hardening (runs 225–242)
+
+The historical Actions review identified two repeated source-level failure patterns:
+- Runs 225–227: `parseFeedImportText` was called by the feed manager without the corresponding helper being visible in that page's imports. The current page imports `feed_manager_logic.dart`, and the parser has dedicated validation tests.
+- Runs 231–238: the Ludo exact-finish regression test contained incorrect expected indexes. The assertions were corrected against the extracted legal-move rule; no gameplay behavior was weakened to make tests pass.
+
+Runs 239–242 completed successfully after those fixes. Run 242 passed 41 Flutter tests, static analysis, format verification, source consistency audit, APK build, and installability verification.
+
+The workflow evaluator now has a deterministic failure-triage helper:
+- classifies missing Dart declarations/imports, test expected/actual mismatches, and transient dependency/network errors;
+- self-tests its own diagnostic patterns on every safe-repair run;
+- runs safe Dart fixes and formatting, then compares source fingerprints;
+- retries Flutter tests only when safe repairs actually changed Dart sources;
+- does not rewrite semantic test expectations automatically and reports unresolved failures rather than masking them.
+
+The workflow concurrency group is unique per run and `cancel-in-progress: false`; active and queued builds are not cancelled by later commits. This evaluator is a safe deterministic repair/diagnosis layer, not an autonomous semantic code author: logic changes still require explicit review and regression tests.
