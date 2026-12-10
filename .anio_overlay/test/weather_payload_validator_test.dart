@@ -2,19 +2,19 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/features/extra/weather_payload_validator.dart';
 
 Map<String, dynamic> validPayload() => {
-      'current': {
+      'current': <String, dynamic>{
         'temperature_2m': 18,
         'apparent_temperature': 17,
         'relative_humidity_2m': 55,
         'wind_speed_10m': 8,
         'precipitation': 0,
       },
-      'hourly': {
+      'hourly': <String, dynamic>{
         'time': ['2026-12-10T10:00', '2026-12-10T11:00'],
         'temperature_2m': [18, 19],
         'precipitation_probability': [0, 10],
       },
-      'daily': {
+      'daily': <String, dynamic>{
         'time': ['2026-12-10', '2026-12-11'],
         'temperature_2m_min': [9, 10],
         'temperature_2m_max': [20, 21],
