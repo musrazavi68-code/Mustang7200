@@ -50,6 +50,7 @@ jobs:
           unzip -oq "$ZIP" -d src
           if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
           python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/apply_trends_personalization.py
           test -f src/mustang720/pubspec.yaml
           echo "Source selected: $ZIP" >> "$GITHUB_STEP_SUMMARY"
           echo "Source type: $SOURCE_KIND" >> "$GITHUB_STEP_SUMMARY"
