@@ -5,9 +5,9 @@ const _api='https://web-api.varzesh3.com', _site='https://www.varzesh3.com';
 class SportsApiException implements Exception { final String message; const SportsApiException(this.message); @override String toString()=>message; }
 class SportsLeague { final int id; final String name; const SportsLeague(this.id,this.name); }
 class SportsStandingRow {
- final int rank; final String name; final int? teamId,played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange;
+ final int rank; final String name; final int? teamId,played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange,setsWon,setsLost,totalPointsScored,totalPointsConceded;
  final String form; final String? logoUrl,countryCode;
- const SportsStandingRow({required this.rank,required this.name,this.teamId,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange});
+ const SportsStandingRow({required this.rank,required this.name,this.teamId,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange,this.setsWon,this.setsLost,this.totalPointsScored,this.totalPointsConceded});
  factory SportsStandingRow.fromJson(Map<String,dynamic> j,int fallback) {
   int? n(dynamic v)=>v is num?v.toInt():int.tryParse('$v');
   String? s(List<String> keys){for(final k in keys){final v=j[k];if(v is String&&v.trim().isNotEmpty)return v.trim();}return null;}
@@ -16,7 +16,7 @@ class SportsStandingRow {
   return SportsStandingRow(rank:n(j['rank'])??fallback,teamId:n(j['id'])??n(j['teamId']),name:s(['name','title','teamName'])??'تیم بدون نام',
    played:n(j['played']),won:n(j['wins']),drawn:n(j['draws']),lost:n(j['losses']),goalsFor:n(j['goalFor']),goalsAgainst:n(j['goalAgainst']),
    goalDifference:n(j['goalDifference']),points:n(j['points']),form:form,logoUrl:s(['logoUrl','logo','imageUrl','image']),
-   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']));
+   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']),\n   setsWon:n(j['setsWon'])??n(j['setWins'])??n(j['totalSetsWon']),setsLost:n(j['setsLost'])??n(j['setLosses'])??n(j['totalSetsLost']),\n   totalPointsScored:n(j['totalPointsScored'])??n(j['pointsScored'])??n(j['scored']),totalPointsConceded:n(j['totalPointsConceded'])??n(j['pointsConceded'])??n(j['conceded']));
  }
 }
 class SportsStandingGroup { final String title; final List<SportsStandingRow> rows; const SportsStandingGroup(this.title,this.rows); }
