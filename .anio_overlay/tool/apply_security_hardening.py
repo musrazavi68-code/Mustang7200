@@ -71,22 +71,28 @@ def main() -> None:
         )
         if count != 1:
             raise SystemExit("Security patch could not locate ProxyService.load() for secure migration")
-    old_add = """    if (u.isEmpty || sources.contains(u)) return;
+    secure_add = """  Future<void> addSource(String url) async {
+    final u = url.trim();
+    if (!_isSecureSource(u) || sources.contains(u)) return;
     sources.add(u);
-    await Prefs.setList('proxy_sources', sources);"""
-    new_add = """    if (!_isSecureSource(u) || sources.contains(u)) return;
-    sources.add(u);
-    await _saveSources();"""
-    if old_add in source:
-        source = source.replace(old_add, new_add, 1)
-    elif "if (!_isSecureSource(u) || sources.contains(u)) return;" not in source:
+    await _saveSources();
+    notifyListeners();
+  }"""
+    source, count = re.subn(
+        r"  Future<void> addSource\\(String url\\) async \\{[\\s\\S]*?\\n  \\}",
+        secure_add,
+        source,
+        count=1,
+    )
+    if count != 1:
         raise SystemExit("Security patch could not locate ProxyService.addSource()")
     source = source.replace("    await Prefs.setList('proxy_sources', sources);", "    await _saveSources();")
-    source = source.replace(
-        "    for (final src in sources) {\n      try {\n        final r =",
-        "    for (final src in sources) {\n      try {\n        if (!_isSecureSource(src)) continue;\n        final r =",
-        1,
-    )
+    if "if (!_isSecureSource(src)) continue;" not in source:
+        source = source.replace(
+            "    for (final src in sources) {",
+            "    for (final src in sources) {\n      if (!_isSecureSource(src)) continue;",
+            1,
+        )
     proxy.write_text(source, encoding="utf-8")
 
     # This stage runs twice: before pub get, then after flutter create.
