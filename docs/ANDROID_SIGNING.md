@@ -24,7 +24,7 @@ Configure all four secrets together under Settings → Secrets and variables →
 - `ANIO_KEY_ALIAS`: `anio-upload`.
 - `ANIO_KEY_PASSWORD`: private-key password.
 
-The workflow decodes the keystore only on the runner, writes a temporary `android/key.properties`, signs the APK with the persistent key, and excludes `key.properties` and `*.jks` from the source audit artifact. If the secrets are absent, CI falls back to a debug key and explicitly marks the build as not update-safe. Partial secret configuration fails closed.
+The workflow decodes the keystore only on the runner, writes a temporary `android/key.properties`, signs the APK with the persistent key, and excludes `key.properties` and `*.jks` from the source audit artifact. If any required secret is absent, the Release workflow stops before APK creation. Gradle also rejects a missing release keystore; it never falls back to a debug key. Partial secret configuration fails closed.
 
 ## Legacy installation note
 
