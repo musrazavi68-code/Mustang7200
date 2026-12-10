@@ -7,8 +7,10 @@ on:
   push:
     branches: [main, master, anio-redesign-phase-1]
 
+# A unique group per run prevents GitHub from replacing queued runs.
+# Do not cancel active or pending builds; every commit gets its own result.
 concurrency:
-  group: anio-build-${{ github.ref }}
+  group: anio-build-${{ github.ref }}-${{ github.run_id }}
   cancel-in-progress: false
 
 permissions:
