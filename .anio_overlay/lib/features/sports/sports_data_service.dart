@@ -28,7 +28,7 @@ class SportsDataService {
  static const sports={'football':'فوتبال','volleyball':'والیبال','basketball':'بسکتبال','futsal':'فوتسال','handball':'هندبال'};
  static const _seeds={'volleyball':33,'basketball':32,'futsal':27,'handball':4};
  Future<dynamic> _get(String path,{Map<String,String>? query}) async {
-  final uri=path.startsWith('http')?Uri.parse(path):Uri.parse('$_api$path').replace(queryParameters:query);
+  final base=Uri.parse(_api);final parsed=Uri.parse(path);final uri=parsed.hasScheme?parsed:(base.resolve(path)).replace(queryParameters:query);
   try {
    final r=await _client.get(uri,headers:const {'Accept':'application/json, text/plain, */*','Accept-Language':'fa-IR,fa;q=0.9,en;q=0.8','Origin':_site,'Referer':'$_site/'}).timeout(const Duration(seconds:18));
    if(r.statusCode!=200)throw SportsApiException('سرویس ورزش سه پاسخ HTTP ${r.statusCode} داد.');
