@@ -229,7 +229,7 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
 
   Widget board() => AspectRatio(aspectRatio:1,child:LayoutBuilder(builder:(context,box){
     final size=box.maxWidth, cell=size/14;
-    final valid=rolled && !(widget.vsRobot && turn==1) ? legal(dice,active).toSet() : <int>{};
+    final Set<int> valid=rolled && !(widget.vsRobot && turn==1) ? legal(dice,active).toSet() : <int>{};
     final cells=<Widget>[];
     for(var y=0;y<14;y++) for(var x=0;x<14;x++) {
       final trackIndex=track.indexWhere((p)=>p[0]==x&&p[1]==y);
