@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../news/article_image.dart';
+import '../news/news_category_style.dart';
 import '../news/article_page.dart';
 import '../news/news_service.dart';
 
@@ -121,7 +122,12 @@ class _NewsAssistantPanelState extends State<NewsAssistantPanel>
           else
             ...results.take(6).map((article) => Padding(
               padding: const EdgeInsets.only(top: 9),
-              child: InkWell(
+              child: NewsCategoryFrame(
+                category: article.category.toString(),
+                title: article.title.toString(),
+                content: article.content.toString(),
+                feedId: article.feedId.toString(),
+                child: InkWell(
                 onTap: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => ArticlePage(article))),
                 borderRadius: BorderRadius.circular(14),
@@ -145,7 +151,7 @@ class _NewsAssistantPanelState extends State<NewsAssistantPanel>
                           style: const TextStyle(color: Color(0xFF8DD5FF), fontSize: 9)),
                       ])),
                     const Icon(Icons.chevron_left_rounded, color: Colors.white54),
-                  ])),
+                  ]))),
               )))
         ],
       ]),
