@@ -576,6 +576,51 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
     cat.dispose();
   }
 
+  Future<void> _removeOne(Feed feed) async {
+    await newsService.removeFeed(feed);
+    if (!mounted) return;
+    setState(() => pinned.remove(feed.id));
+    await _savePinned();
+  }
+
+  Future<void> _bulkEditCategory() async {
+    if (selected.isEmpty) {
+      _message('ابتدا منبع‌هایی را انتخاب کن.');
+      return;
+    }
+    final controller = TextEditingController(text: 'عمومی');
+    final categoryValue = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ویرایش گروهی دسته‌بندی'),
+        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'دسته‌بندی جدید')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('اعمال')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (categoryValue == null) return;
+    if (categoryValue.isEmpty) {
+      _message('دسته‌بندی نمی‌تواند خالی باشد.');
+      return;
+    }
+    for (var index = 0; index < newsService.feeds.length; index++) {
+      final feed = newsService.feeds[index];
+      if (selected.contains(feed.id)) {
+        newsService.feeds[index] = Feed(feed.id, feed.title, feed.url, categoryValue);
+      }
+    }
+    await newsService.save();
+    if (!mounted) return;
+    setState(() {
+      selected.clear();
+      bulkMode = false;
+    });
+    _message('دسته‌بندی منابع انتخاب‌شده به‌روزرسانی شد.');
+  }
+
   Future<void> _removeSelected() async {
     final ids = Set<String>.of(selected);
     if (ids.isEmpty) {
@@ -616,11 +661,18 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
           icon: Icon(bulkMode ? Icons.close_rounded : Icons.checklist_rounded),
           onPressed: () => setState(() { bulkMode = !bulkMode; selected.clear(); }),
         ),
-        if (bulkMode) IconButton(
-          tooltip: 'حذف انتخاب‌شده‌ها',
-          icon: const Icon(Icons.delete_sweep_outlined),
-          onPressed: _removeSelected,
-        ),
+        if (bulkMode) ...[
+          IconButton(
+            tooltip: 'ویرایش دسته‌بندی انتخاب‌شده‌ها',
+            icon: const Icon(Icons.edit_note_rounded),
+            onPressed: _bulkEditCategory,
+          ),
+          IconButton(
+            tooltip: 'حذف انتخاب‌شده‌ها',
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: _removeSelected,
+          ),
+        ],
       ],
     ),
     body: ListenableBuilder(
@@ -650,7 +702,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
               trailing: bulkMode ? null : Wrap(children: [
                 IconButton(tooltip: pinned.contains(feed.id) ? 'برداشتن سنجاق' : 'سنجاق منبع', icon: Icon(pinned.contains(feed.id) ? Icons.push_pin : Icons.push_pin_outlined, color: pinned.contains(feed.id) ? Colors.amber : null), onPressed: () => _togglePinned(feed)),
                 IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(feed)),
-                IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: () => newsService.removeFeed(feed)),
+                IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: () => _removeOne(feed)),
               ]),
             )),
           const Divider(),
