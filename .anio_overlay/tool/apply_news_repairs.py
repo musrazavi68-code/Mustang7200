@@ -220,3 +220,129 @@ if needle in article: article = article.replace(needle, replacement, 1)
 article_page.write_text(article)
 
 print("ANIO image/news/media repairs applied")
+
+
+# Persian HTML extraction and local interest ranking.
+# These patches are idempotent and fail fast when the upstream source layout changes.
+def patch_file(path, marker, old, new, label):
+    data = path.read_text()
+    if marker in data:
+        return
+    if old not in data:
+        raise SystemExit(f"ANIO repair: expected source pattern missing: {label}")
+    path.write_text(data.replace(old, new, 1))
+
+util = root / "lib" / "core" / "util.dart"
+u = util.read_text()
+if "package:html/dom.dart" not in u:
+    u = "import 'package:html/dom.dart' as dom;\nimport 'package:html/parser.dart' as html_parser;\n" + u
+start = u.find("String stripHtml(String s) {")
+end = u.find("\nfinal _months", start)
+if start < 0 or end < 0:
+    raise SystemExit("ANIO repair: stripHtml boundaries not found")
+if "dom.Node node" not in u[start:end]:
+    clean = r"""String stripHtml(String s) {
+  final fragment = html_parser.parseFragment(s);
+  String readNode(dom.Node node) {
+    if (node is dom.Text) return node.text;
+    if (node is dom.Element) {
+      final tag = (node.localName ?? '').toLowerCase();
+      if (const {'script', 'style', 'noscript', 'svg', 'iframe', 'template'}.contains(tag)) return '';
+      if (tag == 'br' || tag == 'hr') return '\n';
+      final inner = node.nodes.map(readNode).join();
+      if (const {'p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'article', 'section', 'blockquote'}.contains(tag)) {
+        return '\n' + inner + '\n';
+      }
+      return inner;
+    }
+    return node.nodes.map(readNode).join();
+  }
+  final raw = fragment.nodes.map(readNode).join();
+  return raw
+      .replaceAll('\u00a0', ' ')
+      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(RegExp(r' *\n *'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+"""
+    u = u[:start] + clean + u[end:]
+    util.write_text(u)
+
+# Persist category interaction counts locally; personalization starts after three explicit opens.
+data = service.read_text()
+if "Map<String, int> categoryOpens" not in data:
+    data = data.replace(
+        "  bool hideRead = false;\n",
+        "  bool hideRead = false;\n  Map<String, int> categoryOpens = {};\n  String? manualPreferredCategory;\n", 1)
+if "manualPreferredCategory = d['preferredCategory']" not in data:
+    data = data.replace(
+        "      hideRead = d['hide'] ?? false;\n",
+        "      hideRead = d['hide'] ?? false;\n      categoryOpens = Map<String, int>.from(d['categoryOpens'] as Map? ?? {});\n      manualPreferredCategory = d['preferredCategory'] as String?;\n", 1)
+if "'categoryOpens': categoryOpens" not in data:
+    data = data.replace(
+        "        'hide': hideRead,\n",
+        "        'hide': hideRead,\n        'categoryOpens': categoryOpens,\n        'preferredCategory': manualPreferredCategory,\n", 1)
+if "List<Article> get personalizedTrending" not in data:
+    anchor = "  List<String> get categories => feeds.map((f) => f.category).toSet().toList();\n"
+    if anchor not in data:
+        raise SystemExit("ANIO repair: news category getter not found")
+    methods = r"""
+  int get totalCategoryOpens => categoryOpens.values.fold(0, (sum, value) => sum + value);
+
+  String? get preferredCategory {
+    if (manualPreferredCategory != null) return manualPreferredCategory;
+    if (totalCategoryOpens < 3 || categoryOpens.isEmpty) return null;
+    return categoryOpens.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+  }
+
+  List<Article> get personalizedTrending {
+    final result = List<Article>.of(articles);
+    final preferred = preferredCategory;
+    result.sort((a, b) {
+      if (preferred != null && a.category != b.category) {
+        if (a.category == preferred) return -1;
+        if (b.category == preferred) return 1;
+      }
+      return b.published.compareTo(a.published);
+    });
+    return result;
+  }
+
+  Future<void> recordInterest(Article article) async {
+    final category = article.category.trim();
+    if (category.isEmpty) return;
+    categoryOpens[category] = (categoryOpens[category] ?? 0) + 1;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> setPreferredCategory(String category) async {
+    manualPreferredCategory = category;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> clearInterests() async {
+    categoryOpens.clear();
+    manualPreferredCategory = null;
+    notifyListeners();
+    await save();
+  }
+"""
+    data = data.replace(anchor, anchor + methods, 1)
+    service.write_text(data)
+
+article = article_page.read_text()
+old_open = "    WidgetsBinding.instance.addPostFrameCallback((_) => newsService.markRead(widget.article));"
+new_open = """    WidgetsBinding.instance.addPostFrameCallback((_) {
+      newsService.recordInterest(widget.article);
+      newsService.markRead(widget.article);
+    });"""
+if old_open in article:
+    article = article.replace(old_open, new_open, 1)
+elif "newsService.recordInterest(widget.article)" not in article:
+    raise SystemExit("ANIO repair: article open callback pattern not found")
+article_page.write_text(article)
+
+print("ANIO Persian text extraction and local interest ranking applied")
