@@ -52,10 +52,12 @@ This pull request remains a draft. Do not treat this draft as a public release. 
 
 ## Remaining five validation tracks (internal test phase)
 
-1. **RSS source management:** verify pin/favorite behavior and bulk add/remove/edit flows; keep duplicate and invalid URL rejection covered by tests.
-2. **Culture, art, jobs, and video discovery:** verify each portal's source mapping, feed parsing, empty/error states, and publisher-link fallback. Availability of third-party feeds is external and must be monitored.
-3. **Media and offline reliability:** extend fixture coverage for missing images, malformed feed entries, Persian/Arabic text, slow network, cache restore, and no-network retry states.
-4. **Interactive feature QA:** run full Ludo match scenarios, piano audio/lifecycle checks, and weather refresh/stale-response/error scenarios. Device audio and sensor/network behavior require handset testing.
-5. **Responsive/accessibility QA:** inspect compact Android phones, large phones/foldables, tablets, font scaling, RTL semantics, contrast, focus order, and touch target sizes.
+Implementation and automated regression coverage have been extended on branch `anio-redesign-phase-1`:
 
-These five tracks are not marked complete solely by analyzer/test success. They require the named regression tests and, where stated, physical-device verification.
+1. **RSS source management — implementation added:** persistent pin/favorite state, pinned-first ordering, multi-select and bulk removal, and multi-line bulk import. The import parser rejects non-HTTPS URLs, credential-bearing URLs, malformed rows, and duplicates against both existing sources and the current batch. Automated parser tests are included. Full UI/device verification remains.
+2. **Culture, art, jobs, and video discovery — mapping tests added:** article and feed filtering now share one source-mapping function, with regression tests for culture/art, employment, technology/video, and unknown categories. Portal empty/error states and publisher-site fallback remain. Third-party feed availability is external and must be monitored.
+3. **Media and offline reliability — safety tests added:** the shared article-image fallback now uses a tested HTTPS publisher-favicon resolver; relative media URLs are resolved against the article URL and unsafe/malformed URLs are rejected. Existing cached-image placeholder behavior remains. Slow-network, offline cache restoration, and live publisher fixtures still need device/network verification.
+4. **Interactive feature QA — rule tests expanded:** Ludo legal moves, six-to-exit, exact finish, track mapping, safe-square capture, and invalid dice are now extracted into testable rules. Existing weather payload and stale-response guards remain covered by tests. Full match sessions, piano playback latency/disposal, and weather refresh/error behavior still need handset verification.
+5. **Responsive/accessibility QA — partial:** breakpoint classification tests cover compact phones, large phones, tablet/split widths, and desktop/foldable-expanded widths. Full visual layout, font scaling, RTL screen-reader semantics, contrast, focus traversal, and touch-target inspection still require device and accessibility testing.
+
+Do not mark the five tracks fully complete solely from analyzer/test success. The latest CI run must pass, and physical-device/network/accessibility checks remain outstanding where stated.
