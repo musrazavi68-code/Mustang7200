@@ -193,6 +193,7 @@ jobs:
           mkdir -p src
           unzip -oq "$ZIP" -d src
           if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
+          python3 src/mustang720/tool/apply_news_repairs.py
           test -f src/mustang720/pubspec.yaml
           echo "Selected source: $ZIP" >> "$GITHUB_STEP_SUMMARY"
           shasum -a 256 "$ZIP" >> "$GITHUB_STEP_SUMMARY"
