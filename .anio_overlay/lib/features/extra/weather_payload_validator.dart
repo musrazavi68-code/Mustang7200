@@ -28,7 +28,9 @@ bool isValidOpenMeteoPayload(Object? value) {
     }
     final times = lists.first;
     if (times.any((time) =>
-        time is! String || time.length < minimumTimeLength)) {
+        time is! String ||
+        time.length < minimumTimeLength ||
+        DateTime.tryParse(time) == null)) {
       return false;
     }
     return lists.skip(1).every((list) => list.every((item) => item is num));
