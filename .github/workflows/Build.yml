@@ -238,9 +238,9 @@ jobs:
               raise SystemExit("Unsupported ANIO build mode; choose debug or release.")
           if requested_mode == "debug":
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("ready=debug\\n")
+                  output.write("ready=debug\n")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  summary.write("## Android test packaging\\n- Status: DEBUG-signed internal test APK.\\n- This artifact is for private device testing only; do not publish it.\\n")
+                  summary.write("## Android test packaging\n- Status: DEBUG-signed internal test APK.\n- This artifact is for private device testing only; do not publish it.\n")
               print("ANIO DEBUG test build explicitly selected. Release signing is not used.")
               raise SystemExit(0)
           configured = [bool(value) for value in values.values()]
