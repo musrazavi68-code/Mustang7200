@@ -111,9 +111,15 @@ class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}
 class _FeedManagerPageState extends State<FeedManagerPage> {
   final title=TextEditingController(),url=TextEditingController(),category=TextEditingController(text:'عمومی');
   Future<void> add()async{final u=Uri.tryParse(url.text.trim());if(title.text.trim().isEmpty||u==null||!u.hasAuthority)return;await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}',title.text.trim(),u.toString(),category.text.trim()));title.clear();url.clear();}
+  Future<void> _edit(Feed f) async {
+    final t=TextEditingController(text:f.title), u=TextEditingController(text:f.url), cat=TextEditingController(text:f.category);
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('ویرایش منبع'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام')),TextField(controller:u,decoration:const InputDecoration(labelText:'نشانی RSS/Atom')),TextField(controller:cat,decoration:const InputDecoration(labelText:'دسته‌بندی'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ذخیره'))]));
+    if(ok==true){final parsed=Uri.tryParse(u.text.trim());if(parsed!=null&&parsed.hasAuthority){final i=newsService.feeds.indexOf(f);if(i>=0){newsService.feeds[i]=Feed(f.id,t.text.trim(),parsed.toString(),cat.text.trim());await newsService.save();newsService.notifyListeners();}}}
+    t.dispose();u.dispose();cat.dispose();
+  }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
     Text('منابع فعال: ${newsService.feeds.length}',style:const TextStyle(fontWeight:FontWeight.bold)),
-    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f)))),
+    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:Wrap(mainAxisSize:MainAxisSize.min,children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
     const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
   ])));
   @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
