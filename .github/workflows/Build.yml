@@ -85,6 +85,25 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
 
+      - name: Set ANIO Android display name
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]*"', 'android:label="ANIO"', s, count=1)
+          if count == 0:
+              s, count = re.subn(r'<application\\b', '<application android:label="ANIO"', s, count=1)
+          if count != 1:
+              raise SystemExit("Could not set the Android app label to ANIO")
+          p.write_text(s)
+          if 'android:label="ANIO"' not in s:
+              raise SystemExit("ANIO display label verification failed")
+          PY
+          echo "Android launcher/app display name: ANIO" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Resolve Flutter dependencies
         run: |
           echo "ANIO image and media repair revision: 2"
@@ -143,9 +162,14 @@ jobs:
           WEB_OK=false
           [[ -f build/app/outputs/flutter-apk/app-release.apk ]] && APK_OK=true
           [[ -f build/web/index.html ]] && WEB_OK=true
+          if [[ "$APK_OK" == true ]]; then
+            cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/ANIO.apk
+            test -s build/app/outputs/flutter-apk/ANIO.apk
+          fi
           {
             echo "## Platform build results"
-            echo "- Android APK: $APK_OK"
+            echo "- Android APK (download/install filename): ANIO.apk ($APK_OK)"
+            echo "- Android launcher display name: ANIO"
             echo "- Web release: $WEB_OK"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$APK_OK" != true || "$WEB_OK" != true ]]; then
@@ -156,7 +180,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.source.outputs.artifact_suffix }}-android-apk
-          path: src/mustang720/build/app/outputs/flutter-apk/app-release.apk
+          path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@v4
