@@ -79,7 +79,7 @@ def main() -> None:
     notifyListeners();
   }"""
     source, count = re.subn(
-        r"  Future<void> addSource\\(String url\\) async \\{[\\s\\S]*?\\n  \\}",
+        r"  Future<void> addSource\(String url\) async \{[\s\S]*?\n  \}",
         secure_add,
         source,
         count=1,
