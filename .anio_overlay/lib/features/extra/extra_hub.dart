@@ -119,7 +119,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
     Text('منابع فعال: ${newsService.feeds.length}',style:const TextStyle(fontWeight:FontWeight.bold)),
-    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:Wrap(mainAxisSize:MainAxisSize.min,children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
+    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:Wrap(children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
     const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
   ])));
   @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
