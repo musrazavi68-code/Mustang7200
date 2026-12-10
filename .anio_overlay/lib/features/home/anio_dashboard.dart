@@ -3,6 +3,7 @@ import '../ai/ai_summary_page.dart';
 import '../extra/extra_hub.dart';
 import '../games/game_center_page.dart';
 import '../news/article_page.dart';
+import '../news/article_image.dart';
 import '../news/news_page.dart';
 import '../news/news_service.dart';
 
@@ -263,31 +264,9 @@ class AnioDashboardPage extends StatelessWidget {
         ),
       );
 
-  Widget _articleImage(dynamic article) {
-    final imageUrl = (article.image as String?)?.trim() ?? '';
-    final articleUri = Uri.tryParse(article.link as String? ?? '');
-    final host = articleUri != null && articleUri.hasAuthority ? articleUri.host : '';
-    final favicon = host.isEmpty ? null : 'https://www.google.com/s2/favicons?domain=$host&sz=128';
-    Widget fallback() => favicon == null
-        ? _imageFallback()
-        : Image.network(
-            favicon,
-            fit: BoxFit.contain,
-            errorBuilder: (_, __, ___) => _imageFallback(),
-          );
-    if (imageUrl.isEmpty) return fallback();
-    return Image.network(
-      imageUrl,
-      fit: BoxFit.cover,
-      errorBuilder: (_, __, ___) => fallback(),
-    );
-  }
-
-  Widget _imageFallback() => Container(
-        color: const Color(0xFF24415F),
-        child: const Center(
-          child: Icon(Icons.newspaper_rounded, size: 48, color: Color(0xFF8AB5D9)),
-        ),
+  Widget _articleImage(dynamic article) => ArticleImage(
+        imageUrl: article.image as String?,
+        articleUrl: article.link as String,
       );
 
   Widget _emptyNews(BuildContext context) => Container(
