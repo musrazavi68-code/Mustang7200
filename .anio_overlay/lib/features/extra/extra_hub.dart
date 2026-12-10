@@ -224,7 +224,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   Future<void> _edit(Feed f) async {
     final t=TextEditingController(text:f.title), u=TextEditingController(text:f.url), cat=TextEditingController(text:f.category);
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('ویرایش منبع'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام')),TextField(controller:u,decoration:const InputDecoration(labelText:'نشانی RSS/Atom')),TextField(controller:cat,decoration:const InputDecoration(labelText:'دسته‌بندی'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ذخیره'))]));
-    if(ok==true){final parsed=Uri.tryParse(u.text.trim());if(parsed!=null&&parsed.hasAuthority){final i=newsService.feeds.indexOf(f);if(i>=0){newsService.feeds[i]=Feed(f.id,t.text.trim(),parsed.toString(),cat.text.trim());await newsService.save();newsService.notifyListeners();}}}
+    if(ok==true){final parsed=Uri.tryParse(u.text.trim());if(parsed!=null&&parsed.hasAuthority){final i=newsService.feeds.indexOf(f);if(i>=0){newsService.feeds[i]=Feed(f.id,t.text.trim(),parsed.toString(),cat.text.trim());await newsService.save();if(mounted)setState(() {});}}}
     t.dispose();u.dispose();cat.dispose();
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
