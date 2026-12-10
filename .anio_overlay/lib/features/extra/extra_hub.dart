@@ -92,8 +92,12 @@ class _LudoPageState extends State<LudoPage> {
     if (!mounted) return;
     setState(() {
       dice = playerRoll;
-      red = min(30, red + playerRoll);
-      if (playerRoll != 6) turn = 1;
+      if (turn == 0) {
+        red = min(30, red + playerRoll);
+      } else {
+        blue = min(30, blue + playerRoll);
+      }
+      if (playerRoll != 6) turn = turn == 0 ? 1 : 0;
     });
 
     // In human-vs-human mode the next player rolls manually.
