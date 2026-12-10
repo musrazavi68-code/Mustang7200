@@ -7,6 +7,7 @@ import '../news/article_image.dart';
 import '../news/news_page.dart';
 import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
+import '../assistant/news_assistant_panel.dart';
 import '../sports/trending_media_panel.dart';
 
 const _anioNavy = Color(0xFF091329);
@@ -70,7 +71,7 @@ class AnioDashboardPage extends StatelessWidget {
                             const SizedBox(height: 18),
                             TrendingMediaPanel(articles: articles, onArticleTap: (article) => _open(context, ArticlePage(article))),
                             const SizedBox(height: 16),
-                            _assistantPanel(context),
+                            const NewsAssistantPanel(),
                             const SizedBox(height: 16),
                             _weatherPanel(context),
                             const SizedBox(height: 20),
