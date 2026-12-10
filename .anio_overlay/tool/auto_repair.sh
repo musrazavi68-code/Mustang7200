@@ -18,6 +18,24 @@ mkdir -p "$LOG_DIR"
 
 # Apply Android Keystore, HTTPS-only proxy, and backup/network policy hardening.
 python3 tool/apply_security_hardening.py
+python3 - <<'PY'
+from pathlib import Path
+manifest = Path("android/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+network = Path("android/app/src/main/res/xml/network_security_config.xml").read_text(encoding="utf-8")
+proxy = Path("lib/features/connect/proxy_service.dart").read_text(encoding="utf-8")
+checks = {
+    "Android app backup disabled": 'android:allowBackup="false"' in manifest,
+    "Android cleartext traffic disabled": 'android:usesCleartextTraffic="false"' in manifest,
+    "Network security config denies cleartext": 'cleartextTrafficPermitted="false"' in network,
+    "Proxy cache encrypted": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
+    "Proxy source list encrypted": "_sourcesKey" in proxy and "_saveSources()" in proxy,
+    "Legacy plaintext proxy file cleanup": "_legacyStore.delete()" in proxy,
+}
+failed = [name for name, ok in checks.items() if not ok]
+if failed:
+    raise SystemExit("ANIO security audit failed: " + ", ".join(failed))
+print("ANIO security audit passed: " + "; ".join(checks))
+PY
 {
   echo "## ANIO progressive repair engine"
   echo "- Safe repair: dart fix --apply + Dart formatting."
