@@ -1,6 +1,6 @@
 bool _isValidIsoTimestamp(Object? value) {
   if (value is! String || DateTime.tryParse(value) == null) return false;
-  final match = RegExp(r'^(\\d{4})-(\\d{2})-(\\d{2})').firstMatch(value);
+  final match = RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})').firstMatch(value);
   if (match == null) return false;
   final year = int.parse(match.group(1)!);
   final month = int.parse(match.group(2)!);
