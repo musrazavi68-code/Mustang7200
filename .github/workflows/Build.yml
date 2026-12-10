@@ -1,6 +1,6 @@
 name: Build ANIO Android APK
 
-# Device downloads use arm64-v8a; x86_64 is reserved for the CI emulator smoke test.
+# Build device and emulator APKs separately to guarantee each contains exactly one ABI.
 
 on:
   workflow_dispatch:
@@ -384,14 +384,24 @@ jobs:
           BUILD_MODE=release
           BUILD_FLAG=--release
           if [[ "${{ steps.signing.outputs.ready }}" == "debug" ]]; then BUILD_MODE=debug; BUILD_FLAG=--debug; fi
+          OUT=build/app/outputs/flutter-apk
+          mkdir -p "$OUT"
           for attempt in 1 2 3; do
-            echo "=== Android $BUILD_MODE build attempt $attempt of 3 ==="
+            echo "=== Android $BUILD_MODE ARM64 + emulator APK build attempt $attempt of 3 ==="
             set +e
-            flutter build apk "$BUILD_FLAG" --split-per-abi 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
+            {
+              echo "=== Building ARM64 device APK ==="
+              flutter build apk "$BUILD_FLAG" --target-platform android-arm64
+              cp "$OUT/app-$BUILD_MODE.apk" "$OUT/Anio-arm64.apk"
+              echo "=== Building x86_64 emulator APK ==="
+              flutter build apk "$BUILD_FLAG" --target-platform android-x64
+              cp "$OUT/app-$BUILD_MODE.apk" "$OUT/Anio.apk"
+            } 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
             result=${PIPESTATUS[0]}
             set -e
             if [[ "$result" -eq 0 ]]; then APK_OK=true; break; fi
-            echo "Android build failed on attempt $attempt (exit $result)."
+            echo "Android ARM64/x86_64 build failed on attempt $attempt (exit $result)."
+            rm -f "$OUT/Anio-arm64.apk" "$OUT/Anio.apk"
             if [[ "$attempt" -lt 3 ]]; then
               if grep -Eqi '429|Too Many Requests|temporarily unavailable|Could not GET|Could not resolve' "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"; then
                 WAIT_SECONDS=$((attempt * 30))
@@ -417,20 +427,27 @@ jobs:
           SIGNING_MODE: ${{ steps.signing.outputs.ready }}
         run: |
           OUT=build/app/outputs/flutter-apk
-          if [[ "$SIGNING_MODE" == "debug" ]]; then
-            APK_ARM64="$OUT/app-arm64-v8a-debug.apk"
-            APK_EMULATOR="$OUT/app-x86_64-debug.apk"
-          else
-            APK_ARM64="$OUT/app-arm64-v8a-release.apk"
-            APK_EMULATOR="$OUT/app-x86_64-release.apk"
-          fi
+          APK_ARM64="$OUT/Anio-arm64.apk"
+          APK_EMULATOR="$OUT/Anio.apk"
           [[ -s "$APK_ARM64" && -s "$APK_EMULATOR" ]] || {
-            echo "::error::Split APK outputs for arm64-v8a and x86_64 are required."
+            echo "::error::Separate ARM64 and x86_64 APK builds are required."
             ls -lh "$OUT" || true
             exit 1
           }
-          cp "$APK_ARM64" "$OUT/Anio-arm64.apk"
-          cp "$APK_EMULATOR" "$OUT/Anio.apk"
+          python3 - "$APK_ARM64" "$APK_EMULATOR" <<'PY'
+          import sys, zipfile
+          expected = [(sys.argv[1], {"arm64-v8a"}), (sys.argv[2], {"x86_64"})]
+          for apk, allowed in expected:
+              with zipfile.ZipFile(apk) as z:
+                  bad = z.testzip()
+                  if bad:
+                      raise SystemExit(f"Corrupt APK ZIP entry: {apk}: {bad}")
+                  abis = {n.split("/")[1] for n in z.namelist()
+                          if n.startswith("lib/") and n.endswith(".so")}
+              if abis != allowed:
+                  raise SystemExit(f"Wrong native ABI set in {apk}: expected {sorted(allowed)}, found {sorted(abis)}")
+              print(f"Verified {apk}: native ABIs={','.join(sorted(abis))}")
+          PY
           APK="$OUT/Anio.apk"
           BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
           AAPT="$BT/aapt"
@@ -502,7 +519,18 @@ jobs:
           "$BT/apksigner" verify --verbose "$OUT/Anio.apk"
           "$BT/aapt" dump badging "$OUT/Anio.apk" | grep -q "native-code: 'arm64-v8a'"
           sha256sum "$OUT/Anio.apk" | tee Anio.apk.sha256
-          echo "Device artifact Anio.apk is the verified ARM64 package." >> "$GITHUB_STEP_SUMMARY"
+          python3 - "$OUT/Anio.apk" <<'PY'
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              abis = {n.split("/")[1] for n in z.namelist()
+                      if n.startswith("lib/") and n.endswith(".so")}
+              if abis != {"arm64-v8a"}:
+                  raise SystemExit(f"Device APK must contain ARM64 only; found {sorted(abis)}")
+              if z.testzip():
+                  raise SystemExit("Device APK ZIP integrity check failed")
+          print("Final device APK verified: arm64-v8a only.")
+          PY
+          echo "Device artifact Anio.apk is the verified ARM64-only package." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload ANIO emulator diagnostics
         if: always()
