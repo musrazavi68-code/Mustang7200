@@ -29,6 +29,9 @@ REQUIRED = {
     "automatic repair script": PROJECT / "tool" / "auto_repair.sh",
     "security hardening script": PROJECT / "tool" / "apply_security_hardening.py",
     "news repair script": PROJECT / "tool" / "apply_news_repairs.py",
+    "weather payload validator": PROJECT / "lib" / "features" / "extra" / "weather_payload_validator.dart",
+    "weather payload regression tests": PROJECT / "test" / "weather_payload_validator_test.dart",
+    "Ludo turn-rule tests": PROJECT / "test" / "ludo_rules_test.dart",
 }
 
 def fail(message: str) -> None:
@@ -68,6 +71,10 @@ def main() -> None:
         "unclassified-news regression test present": "unclassified stories use a readable general-news frame" in category_tests,
         "Arabic/Persian normalization test present": "Arabic yeh and kaf variants normalize" in category_tests,
         "repair script checks taxonomy in correct path": 'lib / "news_category_style.dart"' in repair,
+        "weather UI validates API arrays before indexing": "isValidOpenMeteoPayload(payload)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
+        "weather validator rejects mismatched parallel arrays": "lists.any((list) => list.length != length)" in (PROJECT / "lib/features/extra/weather_payload_validator.dart").read_text(encoding="utf-8"),
+        "Ludo robot extra rolls use an iterative loop": "while (mounted && !won && turn == 1)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
+        "Ludo robot move avoids recursive continuation": "movePawn(choice, continueRobot: false)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
     }
     failed = [label for label, passed in checks.items() if not passed]
     if failed:
