@@ -468,13 +468,13 @@ category_import = "import 'news_category_style.dart';"
 if category_import not in news:
     anchor = "import 'article_image.dart';"
     if anchor in news:
-        news = news.replace(anchor, anchor + "\\n" + category_import, 1)
+        news = news.replace(anchor, anchor + "\n" + category_import, 1)
     else:
         first_import = news.find("import ")
         if first_import < 0:
             raise SystemExit("ANIO repair: news page import section not found")
-        line_end = news.find("\\n", first_import)
-        news = news[:line_end + 1] + category_import + "\\n" + news[line_end + 1:]
+        line_end = news.find("\n", first_import)
+        news = news[:line_end + 1] + category_import + "\n" + news[line_end + 1:]
 
 def _statement_end(source, start):
     paren = bracket = brace = 0
@@ -487,7 +487,7 @@ def _statement_end(source, start):
         if quote is not None:
             if escaped:
                 escaped = False
-            elif ch == "\\\\":
+            elif ch == "\\":
                 escaped = True
             elif triple and source.startswith(quote * 3, i):
                 quote = None
@@ -522,11 +522,11 @@ def _wrap_news_tile(source):
     if "NewsCategoryFrame(" in source:
         return source
     import re
-    match = re.search(r"Widget\\s+_tile\\s*\\(([^)]*)\\)\\s*(=>|\\{)", source)
+    match = re.search(r"Widget\s+_tile\s*\(([^)]*)\)\s*(=>|\{)", source)
     if not match:
         raise SystemExit("ANIO repair: expected news card builder Widget _tile(...) not found")
     signature = match.group(1)
-    parameter = re.search(r"(?:required\\s+)?(?:[A-Za-z_]\\w*(?:<[^>]+>)?\\??)\\s+([A-Za-z_]\\w*)", signature)
+    parameter = re.search(r"(?:required\s+)?(?:[A-Za-z_]\w*(?:<[^>]+>)?\??)\s+([A-Za-z_]\w*)", signature)
     if not parameter:
         raise SystemExit("ANIO repair: could not identify article parameter in _tile")
     article_var = parameter.group(1)
@@ -547,7 +547,7 @@ def _wrap_news_tile(source):
         )
         return source[:expression_start] + wrapped + source[expression_end:]
     body_start = match.end()
-    return_match = re.search(r"\\breturn\\s+", source[body_start:])
+    return_match = re.search(r"\breturn\s+", source[body_start:])
     if not return_match:
         raise SystemExit("ANIO repair: _tile block has no return statement")
     expression_start = body_start + return_match.end()
@@ -573,7 +573,7 @@ assistant_data = assistant.read_text()
 if "import '../news/news_category_style.dart';" not in assistant_data:
     assistant_data = assistant_data.replace(
         "import '../news/article_image.dart';",
-        "import '../news/article_image.dart';\\nimport '../news/news_category_style.dart';",
+        "import '../news/article_image.dart';\nimport '../news/news_category_style.dart';",
         1,
     )
 # Frame each result preview without changing its tap target or card layout.
