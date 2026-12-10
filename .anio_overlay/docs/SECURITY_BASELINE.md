@@ -24,7 +24,7 @@ APK signing is not data encryption. A persistent upload keystore is required for
 - `ANIO_KEY_ALIAS`
 - `ANIO_KEY_PASSWORD`
 
-Never commit a keystore, password, `key.properties`, API token, or private key to the repository. If all signing secrets are absent, the current workflow still produces a development/debug-signed APK and marks it as unsuitable for update continuity. A public release must not be declared ready until the persistent certificate is verified.
+Never commit a keystore, password, `key.properties`, API token, or private key to the repository. If all four signing secrets are absent, the current workflow skips APK packaging entirely; it does not produce a debug-signed APK. If only some secrets are configured, the workflow fails closed. A public release must not be declared ready until the persistent certificate is verified and the signed APK passes installability checks.
 
 ## Remaining verification limits
 
