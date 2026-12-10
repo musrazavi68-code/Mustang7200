@@ -69,6 +69,9 @@ class NewsCategoryStyle {
     'international': ['سازمان ملل', 'کاخ سفید', 'اتحادیه اروپا', 'خاورمیانه', 'کشورهای جهان', 'روابط خارجی'],
   };
 
+  static bool _containsPhrase(String text, String phrase) =>
+      (' $text ').contains(' $phrase ');
+
   static NewsCategoryStyle forArticle({
     required String category,
     required String title,
@@ -80,7 +83,7 @@ class NewsCategoryStyle {
       final aliases = _aliases[style.key]!;
       if (aliases.any((alias) {
         final needle = _normalise(alias);
-        return explicit == needle || explicit.contains(needle);
+        return explicit == needle || _containsPhrase(explicit, needle);
       })) return style;
     }
 
@@ -93,9 +96,9 @@ class NewsCategoryStyle {
       for (final keyword in entry.value) {
         final needle = _normalise(keyword);
         if (needle.isEmpty) continue;
-        if (titleText.contains(needle)) score += 4;
-        if (bodyText.contains(needle)) score += 1;
-        if (sourceText.contains(needle)) score += 2;
+        if (_containsPhrase(titleText, needle)) score += 4;
+        if (_containsPhrase(bodyText, needle)) score += 1;
+        if (_containsPhrase(sourceText, needle)) score += 2;
       }
       scores[entry.key] = score;
     }
