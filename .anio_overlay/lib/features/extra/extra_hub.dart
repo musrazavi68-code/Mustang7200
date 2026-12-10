@@ -8,6 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../news/article_page.dart';
 import '../news/news_models.dart';
 import '../news/news_service.dart';
+import '../sports/sports_hub_page.dart';
 
 const navy = Color(0xFF10233D);
 class ExtraHubPage extends StatelessWidget {
@@ -21,6 +22,7 @@ class ExtraHubPage extends StatelessWidget {
       ('فرهنگ و هنر', Icons.palette, const PortalPage(kind: 'art')),
       ('استخدام', Icons.work, const PortalPage(kind: 'jobs')),
       ('ویدئو و فناوری', Icons.play_circle, const PortalPage(kind: 'video')),
+      ('جداول و رده‌بندی ورزشی', Icons.emoji_events, const SportsHubPage()),
     ];
     return Scaffold(appBar: AppBar(title: const Text('امکانات ANIO')), body: ListView(padding: const EdgeInsets.all(16), children: [
       Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(22)), child: const Text('همه‌چیز در یک‌جا؛ ابزارها و سرگرمی‌های ANIO', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900))),
