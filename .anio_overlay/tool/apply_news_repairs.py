@@ -69,8 +69,9 @@ helpers = r"""
     for (final node in item.descendants.whereType<XmlElement>()) {
       final local = node.name.local.toLowerCase();
       final type = (node.getAttribute('type') ?? '').toLowerCase();
+      final medium = (node.getAttribute('medium') ?? '').toLowerCase();
       final raw = node.getAttribute('url') ?? node.getAttribute('href');
-      if (raw != null && (local == 'thumbnail' || local == 'content' ||
+      if (raw != null && !type.startsWith('video/') && medium != 'video' && (local == 'thumbnail' || local == 'content' ||
           (local == 'enclosure' && (type.startsWith('image/') || type.isEmpty)))) {
         final resolved = _resolveUrl(raw, base);
         if (resolved != null) return resolved;
@@ -97,7 +98,6 @@ helpers = r"""
 
   String? _mediaUrl(XmlElement item, String base) {
     for (final node in item.descendants.whereType<XmlElement>()) {
-      final local = node.name.local.toLowerCase();
       final type = (node.getAttribute('type') ?? '').toLowerCase();
       final medium = (node.getAttribute('medium') ?? '').toLowerCase();
       final raw = node.getAttribute('url') ?? node.getAttribute('href');
