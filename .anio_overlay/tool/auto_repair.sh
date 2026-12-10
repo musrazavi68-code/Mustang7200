@@ -15,6 +15,9 @@ fi
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 LOG_DIR="${RUNNER_TEMP:-/tmp}/anio-diagnostics"
 mkdir -p "$LOG_DIR"
+
+# Apply Android Keystore, HTTPS-only proxy, and backup/network policy hardening.
+python3 tool/apply_security_hardening.py
 {
   echo "## ANIO progressive repair engine"
   echo "- Safe repair: dart fix --apply + Dart formatting."
