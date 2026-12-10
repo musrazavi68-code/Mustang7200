@@ -9,7 +9,7 @@ on:
 
 concurrency:
   group: anio-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -54,6 +54,7 @@ jobs:
           unzip -oq "$ZIP" -d src
           if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
           python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/preflight_validate.py
           test -f src/mustang720/pubspec.yaml
           echo "Source selected: $ZIP" >> "$GITHUB_STEP_SUMMARY"
           echo "Source type: $SOURCE_KIND" >> "$GITHUB_STEP_SUMMARY"
@@ -198,6 +199,7 @@ jobs:
           unzip -oq "$ZIP" -d src
           if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
           python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/preflight_validate.py
           test -f src/mustang720/pubspec.yaml
           echo "Selected source: $ZIP" >> "$GITHUB_STEP_SUMMARY"
           shasum -a 256 "$ZIP" >> "$GITHUB_STEP_SUMMARY"
