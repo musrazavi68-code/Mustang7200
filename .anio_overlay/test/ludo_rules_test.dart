@@ -22,7 +22,7 @@ void main() {
 
     test('requires exact finish and rejects overshooting', () {
       expect(legalLudoPawnIndices([54, 55, 56, 57], 1), [0, 1, 2]);
-      expect(legalLudoPawnIndices([54, 55, 56, 57], 2), [1, 2]);
+      expect(legalLudoPawnIndices([54, 55, 56, 57], 2), [0, 1]);
       expect(legalLudoPawnIndices([56, 57, -1, 0], 2), isEmpty);
     });
 
