@@ -448,7 +448,7 @@ if "flutter_test:" not in pubspec_text:
 # Fail the build if any expected repair was silently skipped.
 checks = {
     "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
-    "RSS media extraction": "_mediaUrl(XmlElement item, String content, String base)" in service.read_text(),
+    "RSS media extraction": "_mediaUrl(XmlElement item, String content, String base)" in service.read_text() and "mediaUrl: _mediaUrl(it, content, link)" in service.read_text(),
     "feed diagnostics": "feedErrors" in service.read_text() and "successfulFeeds" in service.read_text(),
     "Persian DOM extraction": "dom.Node node" in util.read_text(),
     "shared article image": "ArticleImage(" in news_page.read_text() and "ArticleImage(" in article_page.read_text(),
