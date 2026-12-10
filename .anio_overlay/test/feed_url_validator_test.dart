@@ -3,9 +3,9 @@ import '../lib/features/extra/feed_url_validator.dart';
 
 void main() {
   group('parseFeedUri', () {
-    test('accepts HTTP and HTTPS feed URLs', () {
+    test('accepts HTTPS feed URLs only', () {
       expect(parseFeedUri('https://example.com/feed.xml')?.host, 'example.com');
-      expect(parseFeedUri('http://example.com/rss')?.scheme, 'http');
+      expect(parseFeedUri('http://example.com/rss'), isNull);
     });
 
     test('rejects unsupported schemes and missing hosts', () {
