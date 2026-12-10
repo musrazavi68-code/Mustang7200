@@ -109,9 +109,9 @@ jobs:
             echo "APK_STATUS=success" >> "$GITHUB_ENV"
           else
             echo "APK first attempt failed; running safe Dart repair..."
-            dart fix --apply || true
-            dart format lib || true
-            flutter analyze --no-pub || true
+            dart fix --apply
+            dart format lib
+            flutter analyze --no-pub
             flutter build apk --release
             echo "APK_STATUS=success" >> "$GITHUB_ENV"
           fi
@@ -124,9 +124,9 @@ jobs:
             echo "WEB_STATUS=success" >> "$GITHUB_ENV"
           else
             echo "Web first attempt failed; running safe Dart repair..."
-            dart fix --apply || true
-            dart format lib || true
-            flutter analyze --no-pub || true
+            dart fix --apply
+            dart format lib
+            flutter analyze --no-pub
             flutter build web --release
             echo "WEB_STATUS=success" >> "$GITHUB_ENV"
           fi
