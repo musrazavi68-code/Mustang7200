@@ -5,7 +5,7 @@ on:
   pull_request:
     branches: [main, master]
   push:
-    branches: [main, master]
+    branches: [main, master, anio-redesign-phase-1]
 
 permissions:
   contents: read
@@ -93,6 +93,9 @@ jobs:
           else
             echo "Automated Flutter tests skipped: no test directory or no flutter_test/test dev dependency is declared." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Verify Dart format
+        run: dart format --output=none --set-exit-if-changed lib
 
       - name: Build release APK (with one automatic repair retry)
         id: apk
