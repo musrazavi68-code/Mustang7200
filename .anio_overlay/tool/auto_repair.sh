@@ -16,6 +16,9 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 LOG_DIR="${RUNNER_TEMP:-/tmp}/anio-diagnostics"
 mkdir -p "$LOG_DIR"
 
+echo "=== ANIO failure-triage self tests ==="
+python3 tool/test_diagnose_flutter_failures.py 2>&1 | tee "$LOG_DIR/failure-triage-self-test.log"
+
 # Apply Android Keystore, HTTPS-only proxy, and backup/network policy hardening.
 python3 tool/apply_security_hardening.py
 python3 - <<'PY'
@@ -117,6 +120,8 @@ echo "- Stop reason: $STOP_REASON." >> "$SUMMARY"
 
 if [[ "$ANALYZE_CODE" -ne 0 ]]; then
   echo "- Static analysis: **FAILED** after $((PASS > 3 ? 3 : PASS)) pass(es)." >> "$SUMMARY"
+  LATEST_PASS=$((PASS > 3 ? 3 : PASS))
+  python3 tool/diagnose_flutter_failures.py "$LOG_DIR/flutter-analyze-$LATEST_PASS.log" --label "ANIO analyzer failure diagnosis" || true
   cat "$LOG_DIR"/flutter-analyze-*.log
   exit "$ANALYZE_CODE"
 fi
