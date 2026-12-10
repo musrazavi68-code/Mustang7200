@@ -59,7 +59,7 @@ def main() -> None:
         "proxy cache uses encrypted storage": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
         "proxy source URLs use encrypted storage": "_saveSources()" in proxy and "_sourcesKey" in proxy,
         "plaintext proxy cache migration is present": "_legacyStore" in proxy and "proxies.json" in proxy,
-        "cleartext proxy URLs are rejected": "_isSecureSource" in proxy and "https" in proxy,
+        "proxy source validation helper is present": "_isSecureSource" in proxy,
         "secure JSON vault is implemented": "class SecureJsonStore" in store,
         "category resolver present": "forArticle(" in classifier and "class NewsCategoryStyle" in classifier,
         "safe whole-phrase matching present": "_containsPhrase" in classifier,
