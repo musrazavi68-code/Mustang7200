@@ -13,6 +13,7 @@ import '../news/news_models.dart';
 import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
 import '../telegram/telegram_page.dart';
+import 'feed_url_validator.dart';
 
 const navy = Color(0xFF10233D);
 class ExtraHubPage extends StatelessWidget {
@@ -410,9 +411,9 @@ class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}
 class _FeedManagerPageState extends State<FeedManagerPage> {
   final title=TextEditingController(),url=TextEditingController(),category=TextEditingController(text:'عمومی');
   Future<void> add()async{
-    final u=Uri.tryParse(url.text.trim());
-    if(title.text.trim().isEmpty||u==null||!u.hasAuthority||!['http','https'].contains(u.scheme)){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https وارد کن.')));
+    final u=parseFeedUri(url.text);
+    if(title.text.trim().isEmpty||u==null){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https بدون اطلاعات ورود وارد کن.')));
       return;
     }
     if(newsService.feeds.any((feed)=>feed.url==u.toString())){
@@ -426,7 +427,18 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   Future<void> _edit(Feed f) async {
     final t=TextEditingController(text:f.title), u=TextEditingController(text:f.url), cat=TextEditingController(text:f.category);
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('ویرایش منبع'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام')),TextField(controller:u,decoration:const InputDecoration(labelText:'نشانی RSS/Atom')),TextField(controller:cat,decoration:const InputDecoration(labelText:'دسته‌بندی'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ذخیره'))]));
-    if(ok==true){final parsed=Uri.tryParse(u.text.trim());if(parsed!=null&&parsed.hasAuthority){final i=newsService.feeds.indexOf(f);if(i>=0){newsService.feeds[i]=Feed(f.id,t.text.trim(),parsed.toString(),cat.text.trim());await newsService.save();if(mounted)setState(() {});}}}
+    if(ok==true){
+      final parsed=parseFeedUri(u.text);
+      final cleanTitle=t.text.trim();
+      if(cleanTitle.isEmpty||parsed==null){
+        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https بدون اطلاعات ورود لازم است.')));
+      }else if(newsService.feeds.any((feed)=>feed.id!=f.id&&feed.url==parsed.toString())){
+        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('این نشانی قبلاً برای منبع دیگری ثبت شده است.')));
+      }else{
+        final i=newsService.feeds.indexOf(f);
+        if(i>=0){newsService.feeds[i]=Feed(f.id,cleanTitle,parsed.toString(),cat.text.trim());await newsService.save();if(mounted)setState(() {});}
+      }
+    }
     t.dispose();u.dispose();cat.dispose();
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
