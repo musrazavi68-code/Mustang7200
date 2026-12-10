@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
@@ -450,51 +451,232 @@ class _PianoPageState extends State<PianoPage> {
   }
 }
 
-class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}); @override State<FeedManagerPage> createState()=>_FeedManagerPageState(); }
+class FeedManagerPage extends StatefulWidget {
+  const FeedManagerPage({super.key});
+  @override
+  State<FeedManagerPage> createState() => _FeedManagerPageState();
+}
+
 class _FeedManagerPageState extends State<FeedManagerPage> {
-  final title=TextEditingController(),url=TextEditingController(),category=TextEditingController(text:'عمومی');
-  Future<void> add()async{
-    final u=parseFeedUri(url.text);
-    if(title.text.trim().isEmpty||u==null){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی HTTPS معتبر بدون اطلاعات ورود وارد کن.')));
-      return;
-    }
-    if(newsService.feeds.any((feed)=>feed.url==u.toString())){
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('این منبع قبلاً اضافه شده است.')));
-      return;
-    }
-    await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}',title.text.trim(),u.toString(),category.text.trim()));
-    title.clear();url.clear();
-    if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('منبع اضافه شد. برای بررسی، بروزرسانی را اجرا کن.')));
+  final title = TextEditingController();
+  final url = TextEditingController();
+  final category = TextEditingController(text: 'عمومی');
+  final bulkText = TextEditingController();
+  final Set<String> pinned = <String>{};
+  final Set<String> selected = <String>{};
+  bool bulkMode = false;
+  bool importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPinned();
   }
-  Future<void> _edit(Feed f) async {
-    final t=TextEditingController(text:f.title), u=TextEditingController(text:f.url), cat=TextEditingController(text:f.category);
-    final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('ویرایش منبع'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام')),TextField(controller:u,decoration:const InputDecoration(labelText:'نشانی RSS/Atom')),TextField(controller:cat,decoration:const InputDecoration(labelText:'دسته‌بندی'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ذخیره'))]));
-    if(ok==true){
-      final parsed=parseFeedUri(u.text);
-      final cleanTitle=t.text.trim();
-      if(cleanTitle.isEmpty||parsed==null){
-        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی HTTPS معتبر بدون اطلاعات ورود لازم است.')));
-      }else if(newsService.feeds.any((feed)=>feed.id!=f.id&&feed.url==parsed.toString())){
-        if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('این نشانی قبلاً برای منبع دیگری ثبت شده است.')));
-      }else{
-        final i=newsService.feeds.indexOf(f);
-        if(i>=0){newsService.feeds[i]=Feed(f.id,cleanTitle,parsed.toString(),cat.text.trim());await newsService.save();if(mounted)setState(() {});}
+
+  Future<void> _loadPinned() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => pinned.addAll(prefs.getStringList('anio.pinnedFeeds.v1') ?? const <String>[]));
+  }
+
+  Future<void> _savePinned() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('anio.pinnedFeeds.v1', pinned.toList()..sort());
+  }
+
+  Future<void> _togglePinned(Feed feed) async {
+    setState(() {
+      if (!pinned.add(feed.id)) pinned.remove(feed.id);
+    });
+    await _savePinned();
+  }
+
+  void _message(String value) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> add() async {
+    final parsed = parseFeedUri(url.text);
+    final cleanTitle = title.text.trim();
+    if (cleanTitle.isEmpty || parsed == null) {
+      _message('نام و نشانی HTTPS معتبر بدون اطلاعات ورود وارد کن.');
+      return;
+    }
+    if (newsService.feeds.any((feed) => feed.url == parsed.toString())) {
+      _message('این منبع قبلاً اضافه شده است.');
+      return;
+    }
+    await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}', cleanTitle, parsed.toString(), category.text.trim().isEmpty ? 'عمومی' : category.text.trim()));
+    title.clear();
+    url.clear();
+    _message('منبع اضافه شد. برای بررسی، بروزرسانی را اجرا کن.');
+  }
+
+  Future<void> importBulk() async {
+    if (importing) return;
+    final rows = parseFeedImportText(bulkText.text, newsService.feeds.map((feed) => feed.url));
+    final valid = rows.where((row) => row.error == null).toList();
+    final invalid = rows.length - valid.length;
+    if (valid.isEmpty) {
+      _message(rows.isEmpty ? 'خطی برای ورود وارد نشده است.' : 'هیچ ردیف معتبری برای ورود وجود ندارد.');
+      return;
+    }
+    setState(() => importing = true);
+    var added = 0;
+    try {
+      for (final row in valid) {
+        await newsService.addFeed(Feed('bulk_${DateTime.now().microsecondsSinceEpoch}_${row.lineNumber}', row.title, row.url.toString(), row.category));
+        added++;
+      }
+      bulkText.clear();
+      _message('$added منبع اضافه شد؛ $invalid ردیف نامعتبر یا تکراری نادیده گرفته شد.');
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  Future<void> _edit(Feed feed) async {
+    final t = TextEditingController(text: feed.title);
+    final u = TextEditingController(text: feed.url);
+    final cat = TextEditingController(text: feed.category);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ویرایش منبع'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: t, decoration: const InputDecoration(labelText: 'نام')),
+          TextField(controller: u, decoration: const InputDecoration(labelText: 'نشانی RSS/Atom')),
+          TextField(controller: cat, decoration: const InputDecoration(labelText: 'دسته‌بندی')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ذخیره')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final parsed = parseFeedUri(u.text);
+      final cleanTitle = t.text.trim();
+      if (cleanTitle.isEmpty || parsed == null) {
+        _message('نام و نشانی HTTPS معتبر بدون اطلاعات ورود لازم است.');
+      } else if (newsService.feeds.any((item) => item.id != feed.id && item.url == parsed.toString())) {
+        _message('این نشانی قبلاً برای منبع دیگری ثبت شده است.');
+      } else {
+        final index = newsService.feeds.indexOf(feed);
+        if (index >= 0) {
+          newsService.feeds[index] = Feed(feed.id, cleanTitle, parsed.toString(), cat.text.trim().isEmpty ? 'عمومی' : cat.text.trim());
+          await newsService.save();
+          if (mounted) setState(() {});
+        }
       }
     }
-    t.dispose();u.dispose();cat.dispose();
+    t.dispose();
+    u.dispose();
+    cat.dispose();
   }
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
-    Text('منابع فعال: ${newsService.feeds.length}',style:const TextStyle(fontWeight:FontWeight.bold)),
-    for(final f in newsService.feeds)Card(child:ListTile(
-      leading: Icon(newsService.feedErrors.containsKey(f.id) ? Icons.error_outline_rounded : newsService.successfulFeeds.contains(f.id) ? Icons.check_circle_outline_rounded : Icons.rss_feed_rounded,
-        color: newsService.feedErrors.containsKey(f.id) ? Colors.orange : newsService.successfulFeeds.contains(f.id) ? Colors.green : null),
-      title:Text(f.title),
-      subtitle:Text('${f.category} • ${newsService.articles.where((article)=>article.feedId==f.id).length} خبر • ${newsService.feedErrors[f.id] ?? (newsService.successfulFeeds.contains(f.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${f.url}',maxLines:3,overflow:TextOverflow.ellipsis),
-      trailing:Wrap(children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
-    const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
-  ])));
-  @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
+
+  Future<void> _removeSelected() async {
+    final ids = Set<String>.of(selected);
+    if (ids.isEmpty) {
+      _message('ابتدا منبع‌هایی را انتخاب کن.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف گروهی منابع'),
+        content: Text('آیا ${ids.length} منبع انتخاب‌شده حذف شوند؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    for (final feed in List.of(newsService.feeds)) {
+      if (ids.contains(feed.id)) await newsService.removeFeed(feed);
+    }
+    setState(() {
+      selected.clear();
+      bulkMode = false;
+      pinned.removeAll(ids);
+    });
+    await _savePinned();
+    _message('منابع انتخاب‌شده حذف شدند.');
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('مدیریت منابع خبری'),
+      actions: [
+        IconButton(
+          tooltip: bulkMode ? 'پایان انتخاب گروهی' : 'انتخاب گروهی',
+          icon: Icon(bulkMode ? Icons.close_rounded : Icons.checklist_rounded),
+          onPressed: () => setState(() { bulkMode = !bulkMode; selected.clear(); }),
+        ),
+        if (bulkMode) IconButton(
+          tooltip: 'حذف انتخاب‌شده‌ها',
+          icon: const Icon(Icons.delete_sweep_outlined),
+          onPressed: _removeSelected,
+        ),
+      ],
+    ),
+    body: ListenableBuilder(
+      listenable: newsService,
+      builder: (context, _) {
+        final feeds = List.of(newsService.feeds)
+          ..sort((a, b) {
+            final pinOrder = (pinned.contains(b.id) ? 1 : 0).compareTo(pinned.contains(a.id) ? 1 : 0);
+            return pinOrder != 0 ? pinOrder : a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          });
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text('منابع فعال: ${feeds.length} • سنجاق‌شده: ${pinned.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (bulkMode) Row(children: [
+            TextButton(onPressed: () => setState(() => selected.addAll(feeds.map((feed) => feed.id))), child: const Text('انتخاب همه')),
+            TextButton(onPressed: () => setState(selected.clear), child: const Text('لغو انتخاب')),
+            const Spacer(),
+            Text('${selected.length} انتخاب'),
+          ]),
+          for (final feed in feeds)
+            Card(child: ListTile(
+              leading: bulkMode
+                ? Checkbox(value: selected.contains(feed.id), onChanged: (value) => setState(() { if (value == true) { selected.add(feed.id); } else { selected.remove(feed.id); } }))
+                : Icon(newsService.feedErrors.containsKey(feed.id) ? Icons.error_outline_rounded : newsService.successfulFeeds.contains(feed.id) ? Icons.check_circle_outline_rounded : Icons.rss_feed_rounded,
+                    color: newsService.feedErrors.containsKey(feed.id) ? Colors.orange : newsService.successfulFeeds.contains(feed.id) ? Colors.green : null),
+              title: Text(feed.title),
+              subtitle: Text('${feed.category} • ${newsService.articles.where((article) => article.feedId == feed.id).length} خبر • ${newsService.feedErrors[feed.id] ?? (newsService.successfulFeeds.contains(feed.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${feed.url}', maxLines: 3, overflow: TextOverflow.ellipsis),
+              trailing: bulkMode ? null : Wrap(children: [
+                IconButton(tooltip: pinned.contains(feed.id) ? 'برداشتن سنجاق' : 'سنجاق منبع', icon: Icon(pinned.contains(feed.id) ? Icons.push_pin : Icons.push_pin_outlined, color: pinned.contains(feed.id) ? Colors.amber : null), onPressed: () => _togglePinned(feed)),
+                IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(feed)),
+                IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: () => newsService.removeFeed(feed)),
+              ]),
+            )),
+          const Divider(),
+          Text('افزودن یک منبع', style: Theme.of(context).textTheme.titleMedium),
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'نام منبع')),
+          TextField(controller: url, decoration: const InputDecoration(labelText: 'آدرس RSS/Atom'), keyboardType: TextInputType.url),
+          TextField(controller: category, decoration: const InputDecoration(labelText: 'دسته‌بندی')),
+          FilledButton(onPressed: add, child: const Text('افزودن منبع')),
+          const Divider(),
+          Text('افزودن گروهی منابع', style: Theme.of(context).textTheme.titleMedium),
+          const Text('هر خط با این قالب: نام منبع | https://example.com/feed.xml | دسته‌بندی', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          TextField(controller: bulkText, minLines: 3, maxLines: 7, decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'خبرگزاری نمونه | https://example.com/rss | فناوری')),
+          const SizedBox(height: 8),
+          FilledButton.icon(onPressed: importing ? null : importBulk, icon: importing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.playlist_add_rounded), label: const Text('اعتبارسنجی و افزودن گروهی')),
+        ]);
+      },
+    ),
+  );
+
+  @override
+  void dispose() {
+    title.dispose();
+    url.dispose();
+    category.dispose();
+    bulkText.dispose();
+    super.dispose();
+  }
 }
 
 class PortalPage extends StatefulWidget {
