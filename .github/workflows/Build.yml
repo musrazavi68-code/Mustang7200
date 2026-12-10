@@ -170,9 +170,7 @@ jobs:
           values = {name: os.environ.get(name, "") for name in names}
           configured = [bool(value) for value in values.values()]
           if any(configured) and not all(configured):
-              print("::warning::ANIO signing secrets are only partially configured. Ignoring the incomplete set and using the development debug signer; configure all four secrets to enable persistent release signing.")
-              values = {name: "" for name in names}
-              configured = [False] * len(names)
+              raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
           android = Path("android")
           if all(configured):
               try:
