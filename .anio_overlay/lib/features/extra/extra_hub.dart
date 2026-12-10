@@ -38,8 +38,42 @@ class ExtraHubPage extends StatelessWidget {
 
 class WeatherPage extends StatefulWidget { const WeatherPage({super.key}); @override State<WeatherPage> createState()=>_WeatherPageState(); }
 class _WeatherPageState extends State<WeatherPage> {
-  final cities=['تهران','مشهد','اصفهان','شیراز','تبریز','رشت','اهواز','کرمان','یزد','قم','ساری','بندرعباس'];
-  String city='تهران'; Map<String,dynamic>? weather; bool busy=false; String? error;
+  final provinces=<String,List<String>>{
+    'تهران':['تهران','ری','شهریار','دماوند'],
+    'خراسان رضوی':['مشهد','نیشابور','سبزوار','تربت حیدریه'],
+    'اصفهان':['اصفهان','کاشان','خمینی‌شهر'],
+    'فارس':['شیراز','مرودشت','کازرون'],
+    'آذربایجان شرقی':['تبریز','مراغه','مرند'],
+    'آذربایجان غربی':['ارومیه','خوی','مهاباد'],
+    'گیلان':['رشت','انزلی','لاهیجان'],
+    'مازندران':['ساری','بابل','آمل'],
+    'خوزستان':['اهواز','آبادان','دزفول'],
+    'کرمان':['کرمان','رفسنجان','جیرفت'],
+    'یزد':['یزد','میبد'],
+    'قم':['قم'],
+    'هرمزگان':['بندرعباس','قشم','میناب'],
+    'البرز':['کرج','هشتگرد'],
+    'قزوین':['قزوین','تاکستان'],
+    'زنجان':['زنجان','ابهر'],
+    'همدان':['همدان','ملایر'],
+    'کردستان':['سنندج','سقز'],
+    'کرمانشاه':['کرمانشاه','اسلام‌آباد غرب'],
+    'لرستان':['خرم‌آباد','بروجرد'],
+    'مرکزی':['اراک','ساوه'],
+    'اردبیل':['اردبیل','پارس‌آباد'],
+    'بوشهر':['بوشهر','برازجان'],
+    'چهارمحال و بختیاری':['شهرکرد'],
+    'کهگیلویه و بویراحمد':['یاسوج'],
+    'سیستان و بلوچستان':['زاهدان','چابهار'],
+    'خراسان شمالی':['بجنورد'],
+    'خراسان جنوبی':['بیرجند'],
+    'سمنان':['سمنان','شاهرود'],
+    'گلستان':['گرگان','گنبد کاووس'],
+    'ایلام':['ایلام'],
+  };
+  String province='تهران';
+  String city='تهران';
+  Map<String,dynamic>? weather; bool busy=false; String? error;
   Future<void> load() async {
     setState(() { busy=true; error=null; });
     try {
@@ -59,7 +93,9 @@ class _WeatherPageState extends State<WeatherPage> {
     final h=weather?['hourly'] as Map<String,dynamic>?;
     final d=weather?['daily'] as Map<String,dynamic>?;
     return Scaffold(appBar:AppBar(title:const Text('آب‌وهوای شهرها')),body:ListView(padding:const EdgeInsets.all(16),children:[
-      DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'انتخاب شهر',border:OutlineInputBorder()),items:[for(final x in cities)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
+      DropdownButtonFormField<String>(value:province,decoration:const InputDecoration(labelText:'استان',border:OutlineInputBorder()),items:[for(final x in provinces.keys)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>{province=v;city=provinces[v]!.first;});load();}}),
+      const SizedBox(height:10),
+      DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'شهر',border:OutlineInputBorder()),items:[for(final x in provinces[province]!)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
       if(busy) const Center(child:CircularProgressIndicator()),
       if(error!=null) Text(error!,style:const TextStyle(color:Colors.red)),
       if(c!=null) Container(margin:const EdgeInsets.symmetric(vertical:12),padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
