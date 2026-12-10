@@ -372,7 +372,7 @@ class _PianoPageState extends State<PianoPage> {
           ]),
           for(var i=0;i<blackAfter.length;i++)Positioned(left:(blackAfter[i]+1)*keyWidth-blackWidth/2,top:0,width:blackWidth,height:box.maxHeight*.61,
             child:Material(color:palette[2],elevation:9,borderRadius:const BorderRadius.vertical(bottom:Radius.circular(7)),
-              child:InkWell(onTap:()=>play(blackHz[i],'دیز'),child:const Align(alignment:Alignment.bottomCenter,child:Padding(padding:EdgeInsets.only(bottom:8),child:Icon(Icons.circle,size:5,color:Colors.white54))))))),
+              child:InkWell(onTap:()=>play(blackHz[i],'دیز'),child:const Align(alignment:Alignment.bottomCenter,child:Padding(padding:EdgeInsets.only(bottom:8),child:Icon(Icons.circle,size:5,color:Colors.white54)))))),
         ]);
       })),
       const SizedBox(height:12),
