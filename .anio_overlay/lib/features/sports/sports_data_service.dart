@@ -16,7 +16,9 @@ class SportsStandingRow {
   return SportsStandingRow(rank:n(j['rank'])??fallback,teamId:n(j['id'])??n(j['teamId']),name:s(['name','title','teamName'])??'تیم بدون نام',
    played:n(j['played']),won:n(j['wins']),drawn:n(j['draws']),lost:n(j['losses']),goalsFor:n(j['goalFor']),goalsAgainst:n(j['goalAgainst']),
    goalDifference:n(j['goalDifference']),points:n(j['points']),form:form,logoUrl:s(['logoUrl','logo','imageUrl','image']),
-   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']),\n   setsWon:n(j['setsWon'])??n(j['setWins'])??n(j['totalSetsWon']),setsLost:n(j['setsLost'])??n(j['setLosses'])??n(j['totalSetsLost']),\n   totalPointsScored:n(j['totalPointsScored'])??n(j['pointsScored'])??n(j['scored']),totalPointsConceded:n(j['totalPointsConceded'])??n(j['pointsConceded'])??n(j['conceded']));
+   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']),
+   setsWon:n(j['setsWon'])??n(j['setWins'])??n(j['totalSetsWon']),setsLost:n(j['setsLost'])??n(j['setLosses'])??n(j['totalSetsLost']),
+   totalPointsScored:n(j['totalPointsScored'])??n(j['pointsScored'])??n(j['scored']),totalPointsConceded:n(j['totalPointsConceded'])??n(j['pointsConceded'])??n(j['conceded']));
  }
 }
 class SportsStandingGroup { final String title; final List<SportsStandingRow> rows; const SportsStandingGroup(this.title,this.rows); }
