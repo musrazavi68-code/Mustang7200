@@ -3,7 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/theme.dart';
 import 'core/responsive.dart';
 import 'features/connect/proxy_service.dart';
-import 'features/home/home_page.dart';
+import 'features/home/anio_dashboard.dart';
 import 'features/extra/extra_hub.dart';
 import 'features/news/news_service.dart';
 import 'features/news/news_page.dart';
@@ -57,7 +57,7 @@ class _AnioHomeShellState extends State<AnioHomeShell> {
         2 => const AiSummaryPage(),
         3 => const GameCenterPage(),
         4 => const ExtraHubPage(),
-        _ => const HomePage(),
+        _ => const AnioDashboardPage(),
       };
 
   @override
