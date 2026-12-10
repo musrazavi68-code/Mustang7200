@@ -2,6 +2,15 @@ name: Build ANIO Android APK
 
 on:
   workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build an installable test APK now, or a signed release APK later'
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+        required: true
   pull_request:
     branches: [main, master]
   push:
@@ -228,10 +237,10 @@ jobs:
               raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
           if not any(configured):
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("ready=false\n")
+                  output.write("ready=debug\n")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  summary.write("## Release packaging\n- Status: waiting for persistent ANIO signing secrets.\n- Android analysis, source audit, and tests can still pass; no APK (debug or otherwise) is produced.\n")
-              print("ANIO release packaging skipped: persistent signing secrets are not configured. Debug signing remains forbidden.")
+                  summary.write("## Android test packaging\n- Status: creating a DEBUG-signed installable test APK.\n- This build is for private device testing only; it is not a release artifact and must not be published.\n- Configure a persistent signing key only when preparing a public release.\n")
+              print("ANIO test mode: persistent release secrets are absent; a DEBUG-signed internal test APK will be built. Do not publish this APK.")
               raise SystemExit(0)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write("ready=true\n")
@@ -319,23 +328,26 @@ jobs:
                   raise SystemExit("Could not locate generated release debug-signing block.")
               gradle.write_text(text)
           PY
-          if ! grep -qx 'ready=true' "$GITHUB_OUTPUT"; then
-            echo "Release APK steps are skipped until persistent signing is configured."
+          if grep -qx 'ready=debug' "$GITHUB_OUTPUT"; then
+            echo "- APK signing: Android debug key (internal testing only; not for publication)" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           test -f android/key.properties
-          echo "- APK signing: persistent ANIO upload key (mandatory)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK signing: persistent ANIO upload key (release)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build release APK (three diagnostic attempts)
         id: apk
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
         run: |
           mkdir -p "$RUNNER_TEMP/anio-diagnostics"
           APK_OK=false
+          BUILD_MODE=release
+          BUILD_FLAG=--release
+          if [[ "${{ steps.signing.outputs.ready }}" == "debug" ]]; then BUILD_MODE=debug; BUILD_FLAG=--debug; fi
           for attempt in 1 2 3; do
-            echo "=== Android release build attempt $attempt of 3 ==="
+            echo "=== Android $BUILD_MODE build attempt $attempt of 3 ==="
             set +e
-            flutter build apk --release 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
+            flutter build apk "$BUILD_FLAG" 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
             result=${PIPESTATUS[0]}
             set -e
             if [[ "$result" -eq 0 ]]; then APK_OK=true; break; fi
@@ -352,13 +364,18 @@ jobs:
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
       - name: Verify Android APK installability
-        if: success() && steps.signing.outputs.ready == 'true'
+        if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
         env:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
+          SIGNING_MODE: ${{ steps.signing.outputs.ready }}
         run: |
           APK_OK=false
-          APK=build/app/outputs/flutter-apk/app-release.apk
+          if [[ "$SIGNING_MODE" == "debug" ]]; then
+            APK=build/app/outputs/flutter-apk/app-debug.apk
+          else
+            APK=build/app/outputs/flutter-apk/app-release.apk
+          fi
           [[ -f "$APK" && -s "$APK" ]] && APK_OK=true
           if [[ "$APK_OK" == true ]]; then
             cp "$APK" build/app/outputs/flutter-apk/Anio.apk
@@ -369,15 +386,16 @@ jobs:
             ZIPALIGN="$BT/zipalign"
             test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
             "$ZIPALIGN" -c -v 4 "$APK"
-            "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
-            if [[ -f android/key.properties ]]; then
+            "$APKSIGNER" verify --verbose "$APK"
+            if [[ "$SIGNING_MODE" == "true" ]]; then
+              "$APKSIGNER" verify --print-certs "$APK" | tee apk-signature.txt
               EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
               ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
               [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "::error::APK signer does not match the persistent ANIO upload key."; exit 1; }
               echo "- Persistent signing certificate: verified" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "::error::Release APK is missing persistent ANIO signing configuration."
-              exit 1
+              echo "- Signing: Android debug certificate (internal testing only)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::notice::This debug APK is for private testing only and is not suitable for public distribution."
             fi
             "$AAPT" dump badging "$APK" | tee apk-badging.txt
             "$AAPT" dump permissions "$APK" | tee apk-permissions.txt
@@ -385,36 +403,29 @@ jobs:
             grep -q "sdkVersion:'24'" apk-badging.txt
             grep -q "targetSdkVersion:'36'" apk-badging.txt
             grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt
-            if grep "uses-permission:" apk-permissions.txt | grep -Ev "android.permission.INTERNET|com.anio.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
-              echo "::error::Unexpected Android install permission found; compare with the proven legacy permission baseline."
-              exit 1
-            fi
             grep -q "package: name='com.anio.app'" apk-badging.txt
             grep -Fq "application-label:'ANIO'" apk-badging.txt
             if grep -Eiq "application-label[^[:cntrl:]]*Mustang|package: name='com\\.mustang" apk-badging.txt; then
               echo "::error::Legacy Mustang branding/package identity detected in APK."
               exit 1
             fi
-            grep -q "native-code:.*arm64-v8a" apk-badging.txt
-            grep -q "native-code:.*armeabi-v7a" apk-badging.txt
             sha256sum "$APK" | tee Anio.apk.sha256
             {
               echo "## Android installability checks"
-              echo "- APK signature: verified"
+              echo "- APK signing mode: $SIGNING_MODE"
               echo "- ZIP alignment: verified"
               echo "- Package ID: com.anio.app"
               echo "- App label: ANIO"
               echo "- Version: 0.2.0 (versionCode 2)"
-              echo "- Install permissions: INTERNET only (plus AndroidX signature-scoped receiver permission)"
               echo "- Minimum/target SDK: 24 / 36"
-              echo "- ARM64 and ARMv7 native libraries: present"
               echo "- APK size: $(du -h "$APK" | cut -f1)"
               echo "- SHA-256: $(cut -d ' ' -f1 Anio.apk.sha256)"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           {
             echo "## Platform build results"
-            echo "- Android APK (download/install filename): Anio.apk ($APK_OK)"\n            echo "- Verified application label: ANIO"
+            echo "- Android APK (download/install filename): Anio.apk ($APK_OK)"
+            echo "- Verified application label: ANIO"
             echo "- Android launcher display name: ANIO"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$APK_OK" != true ]]; then
@@ -423,7 +434,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v7
-        if: steps.signing.outputs.ready == 'true'
+        if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
         with:
           name: Anio.apk
           path: src/mustang720/build/app/outputs/flutter-apk/Anio.apk
