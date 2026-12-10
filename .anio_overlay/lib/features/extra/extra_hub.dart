@@ -93,7 +93,7 @@ class _WeatherPageState extends State<WeatherPage> {
     final h=weather?['hourly'] as Map<String,dynamic>?;
     final d=weather?['daily'] as Map<String,dynamic>?;
     return Scaffold(appBar:AppBar(title:const Text('آب‌وهوای شهرها')),body:ListView(padding:const EdgeInsets.all(16),children:[
-      DropdownButtonFormField<String>(value:province,decoration:const InputDecoration(labelText:'استان',border:OutlineInputBorder()),items:[for(final x in provinces.keys)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>{province=v;city=provinces[v]!.first;});load();}}),
+      DropdownButtonFormField<String>(value:province,decoration:const InputDecoration(labelText:'استان',border:OutlineInputBorder()),items:[for(final x in provinces.keys)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(() { province=v; city=provinces[v]!.first; });load();}}),
       const SizedBox(height:10),
       DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'شهر',border:OutlineInputBorder()),items:[for(final x in provinces[province]!)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
       if(busy) const Center(child:CircularProgressIndicator()),
