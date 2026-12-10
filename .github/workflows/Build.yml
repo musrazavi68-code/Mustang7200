@@ -168,3 +168,66 @@ jobs:
               echo "- SHA-256: $(cut -d ' ' -f 1 source-archive.sha256)"
             fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+  ios-build:
+    name: Build iOS and iPadOS (unsigned validation)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select and unpack ANIO source
+        shell: bash
+        run: |
+          if [[ -f ANIO_source_update.zip ]]; then
+            ZIP=ANIO_source_update.zip
+          elif [[ -f 'ANIO_source_update(2).zip' ]]; then
+            ZIP='ANIO_source_update(2).zip'
+          else
+            echo "::error::ANIO source archive not found."
+            exit 1
+          fi
+          mkdir -p src
+          unzip -oq "$ZIP" -d src
+          if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
+          test -f src/mustang720/pubspec.yaml
+          echo "Selected source: $ZIP" >> "$GITHUB_STEP_SUMMARY"
+          shasum -a 256 "$ZIP" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Generate iOS platform project
+        working-directory: src/mustang720
+        run: |
+          cp -R lib /tmp/anio-ios-lib
+          cp pubspec.yaml /tmp/anio-ios-pubspec.yaml
+          flutter create . --platforms=ios --org com.mustang720 --project-name mustang720
+          rm -rf lib
+          cp -R /tmp/anio-ios-lib lib
+          cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
+
+      - name: Resolve dependencies and validate Dart
+        working-directory: src/mustang720
+        run: |
+          flutter pub get
+          dart fix --apply
+          dart format lib test
+          flutter analyze --no-pub
+          flutter test
+
+      - name: Build unsigned iOS app for device
+        working-directory: src/mustang720
+        run: flutter build ios --release --no-codesign
+
+      - name: Package unsigned iOS app bundle
+        working-directory: src/mustang720
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app ANIO-iOS-no-code-sign.app.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: anio-ios-unsigned-app
+          path: src/mustang720/ANIO-iOS-no-code-sign.app.zip
+          if-no-files-found: error
