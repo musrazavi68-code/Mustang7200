@@ -81,7 +81,7 @@ jobs:
             ~/.pub-cache
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: ${{ runner.os }}-anio-flutter-${{ hashFiles('src/mustang720/pubspec.lock') }}-gradle-v1
+          key: ${{ runner.os }}-anio-flutter-${{ hashFiles('ANIO_source_update.zip', 'ANIO_source_update(2).zip', 'mustang720.zip') }}-gradle-v2
           restore-keys: |
             ${{ runner.os }}-anio-flutter-
             ${{ runner.os }}-gradle-
@@ -286,7 +286,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.pub-cache
-          key: ${{ runner.os }}-anio-ios-flutter-${{ hashFiles('src/mustang720/pubspec.lock') }}-v1
+          key: ${{ runner.os }}-anio-ios-flutter-${{ hashFiles('ANIO_source_update.zip', 'ANIO_source_update(2).zip') }}-v2
           restore-keys: |
             ${{ runner.os }}-anio-ios-flutter-
 
