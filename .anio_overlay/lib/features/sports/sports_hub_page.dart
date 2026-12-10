@@ -56,7 +56,7 @@ class _SportsHubPageState extends State<SportsHubPage> {
     DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
     DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
     DataCell(Text(r.form.isEmpty?'—':r.form,style:const TextStyle(letterSpacing:2,fontWeight:FontWeight.bold))),
-   ]))],
+   ])],
  ));
  @override Widget build(BuildContext context){
   final fallback=_standings?.pageUrl??(_selected==null?'https://www.varzesh3.com':'https://www.varzesh3.com/league/${_selected!.id}');
