@@ -102,7 +102,7 @@ class _AnioHomeShellState extends State<AnioHomeShell> {
                       heroTag: 'anio-all-features',
                       icon: const Icon(Icons.widgets_rounded),
                       label: const Text('امکانات'),
-                      onPressed: () => setState(() => _destination = 4),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExtraHubPage())),
                     ),
                   ),
                 ),
