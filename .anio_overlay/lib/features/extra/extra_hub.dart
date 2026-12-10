@@ -220,38 +220,48 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
   }
 
   Future<void> robotTurn() async {
-    if (!mounted || won || turn != 1) return;
-    await Future.delayed(const Duration(milliseconds: 500));
-    if (!mounted) return;
-    setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
-    final moves = legal(dice, blue);
-    if (moves.isEmpty) {
-      setState(() { status = 'روبات حرکت مجاز ندارد.'; rolled = false; turn = nextLudoTurnAfterNoMove(turn, dice); busy = false; });
-      if (mounted && turn == 1) await robotTurn();
-      return;
+    // Keep consecutive extra rolls iterative: an unusual streak of sixes must
+    // never grow the asynchronous call stack.
+    while (mounted && !won && turn == 1) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (!mounted || won || turn != 1) return;
+      setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
+      final moves = legal(dice, blue);
+      if (moves.isEmpty) {
+        final extraRoll = dice == 6;
+        setState(() {
+          status = 'روبات حرکت مجاز ندارد.';
+          rolled = false;
+          turn = nextLudoTurnAfterNoMove(turn, dice);
+          busy = false;
+        });
+        if (!extraRoll) return;
+        continue;
+      }
+      var choice = moves.first, best = -99999;
+      final redProgress = red.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+      final blueProgress = blue.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+      final isBehind = blueProgress + 10 < redProgress;
+      for (final i in moves) {
+        final next = blue[i] == -1 ? 0 : blue[i] + dice;
+        final global = (26 + next) % 52;
+        final safe = safeSquares.contains(global) || next >= 52;
+        final capture = !safe && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
+        final exposed = !safe && red.any((p) => p >= 0 && p < 52 && ((p - global + 52) % 52) <= 6);
+        // Adaptive policy: when behind, prioritize tactical captures; when ahead,
+        // favor safe progress and avoid squares the opponent can threaten soon.
+        final score = (capture ? (isBehind ? 220 : 150) : 0) +
+            (safe ? 28 : 0) + next * (isBehind ? 2 : 3) -
+            (exposed && !capture ? (isBehind ? 12 : 55) : 0);
+        if (score > best) { best = score; choice = i; }
+      }
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      await movePawn(choice, continueRobot: false);
     }
-    var choice = moves.first, best = -99999;
-    final redProgress = red.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
-    final blueProgress = blue.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
-    final isBehind = blueProgress + 10 < redProgress;
-    for (final i in moves) {
-      final next = blue[i] == -1 ? 0 : blue[i] + dice;
-      final global = (26 + next) % 52;
-      final safe = safeSquares.contains(global) || next >= 52;
-      final capture = !safe && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
-      final exposed = !safe && red.any((p) => p >= 0 && p < 52 && ((p - global + 52) % 52) <= 6);
-      // Adaptive policy: when behind, prioritize tactical captures; when ahead,
-      // favor safe progress and avoid squares the opponent can threaten soon.
-      final score = (capture ? (isBehind ? 220 : 150) : 0) +
-          (safe ? 28 : 0) + next * (isBehind ? 2 : 3) -
-          (exposed && !capture ? (isBehind ? 12 : 55) : 0);
-      if (score > best) { best = score; choice = i; }
-    }
-    await Future.delayed(const Duration(milliseconds: 300));
-    if (mounted) await movePawn(choice);
   }
 
-  Future<void> movePawn(int index) async {
+  Future<void> movePawn(int index, {bool continueRobot = true}) async {
     if (!rolled || index < 0 || index > 3) return;
     final pawns = active;
     final old = pawns[index];
@@ -276,7 +286,7 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
       busy = false;
     });
     await HapticFeedback.heavyImpact();
-    if (mounted && !won && widget.vsRobot && turn == 1) await robotTurn();
+    if (continueRobot && mounted && !won && widget.vsRobot && turn == 1) await robotTurn();
   }
 
   void reset() => setState(() {
