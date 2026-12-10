@@ -348,6 +348,17 @@ class _PortalPageState extends State<PortalPage> {
           listenable: newsService,
           builder: (context, _) {
             final articles = newsService.sorted(newsService.articles.where(_matches).toList());
+            final relevantFeeds = newsService.feeds.where((feed) {
+              final id = feed.id.toLowerCase();
+              final category = feed.category.toLowerCase();
+              if (widget.kind == 'art') {
+                return category.contains('هنر') || id.contains('roozrang') || id.contains('artymag') || id.contains('farsshowcase');
+              }
+              if (widget.kind == 'jobs') return category.contains('استخدام') || id.contains('iranestekhdam');
+              return category.contains('فناوری') || category.contains('آموزشی') ||
+                  id.contains('zoom') || id.contains('farnet') || id.contains('gadget') || id.contains('ted');
+            }).toList();
+            final failedFeeds = relevantFeeds.where((feed) => newsService.feedErrors.containsKey(feed.id)).toList();
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -384,6 +395,19 @@ class _PortalPageState extends State<PortalPage> {
                       ),
                     ),
                   ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF5FA),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    'وضعیت منابع: ${relevantFeeds.length - failedFeeds.length} از ${relevantFeeds.length} منبع بدون خطای دریافت در آخرین بررسی'
+                    '${failedFeeds.isEmpty ? '' : ' • ناموفق: ${failedFeeds.map((f) => f.title).join('، ')}'}',
+                    style: const TextStyle(color: Color(0xFF193653), fontSize: 11, height: 1.6),
+                  ),
+                ),
                 const SizedBox(height: 14),
                 Row(
                   children: [
@@ -417,7 +441,7 @@ class _PortalPageState extends State<PortalPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                         ),
-                        trailing: const Icon(Icons.chevron_left_rounded),
+                        trailing: Icon(article.mediaUrl == null ? Icons.chevron_left_rounded : Icons.play_circle_fill_rounded),
                         onTap: () => Navigator.push(
                           context,
                           MaterialPageRoute(builder: (_) => ArticlePage(article)),
@@ -427,7 +451,7 @@ class _PortalPageState extends State<PortalPage> {
                 const Padding(
                   padding: EdgeInsets.only(top: 12),
                   child: Text(
-                    'ویدئوها در این نسخه از درگاه رسمی ناشر باز می‌شوند؛ پخش درون‌برنامه‌ای یا دانلود خودکار فقط پس از فراهم‌شدن API و مجوز رسانه اضافه می‌شود.',
+                    'اگر منبع RSS پیوند مستقیم رسانه و مجوز پخش ارائه کند، دکمه پخش در صفحه مطلب آن را با پخش‌کننده دستگاه باز می‌کند؛ ویدئوهای تعبیه‌شده ناشران از طریق وب‌سایت اصلی باز می‌شوند.',
                     style: TextStyle(color: Colors.grey, fontSize: 11, height: 1.6),
                   ),
                 ),
