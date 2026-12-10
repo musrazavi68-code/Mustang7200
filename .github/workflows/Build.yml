@@ -314,18 +314,42 @@ jobs:
           cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
           rm -f test/widget_test.dart
 
-      - name: Resolve dependencies and validate Dart
+      - name: Resolve Flutter dependencies
+        working-directory: src/mustang720
+        run: flutter pub get
+
+      - name: Automatic Dart repair and static analysis
         working-directory: src/mustang720
         run: |
-          flutter pub get
-          dart fix --apply
-          dart format lib test
-          flutter analyze --no-pub
-          flutter test
+          chmod +x tool/auto_repair.sh
+          bash tool/auto_repair.sh
 
-      - name: Build unsigned iOS app for device
+      - name: Run available iOS tests
         working-directory: src/mustang720
-        run: flutter build ios --release --no-codesign
+        run: flutter test
+
+      - name: Build unsigned iOS app for device (three diagnostic attempts)
+        working-directory: src/mustang720
+        run: |
+          mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+          IOS_OK=false
+          for attempt in 1 2 3; do
+            echo "=== iOS release build attempt $attempt of 3 ==="
+            set +e
+            flutter build ios --release --no-codesign 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/ios-build-$attempt.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then IOS_OK=true; break; fi
+            echo "iOS build failed on attempt $attempt (exit $result)."
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "Running full safe source repair and analyzer before retry..."
+              bash tool/auto_repair.sh
+            fi
+          done
+          if [[ "$IOS_OK" != true ]]; then
+            echo "::error::Unsigned iOS release build failed after three diagnostic attempts."
+            exit 1
+          fi
 
       - name: Package unsigned iOS app bundle
         working-directory: src/mustang720
