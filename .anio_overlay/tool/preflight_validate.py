@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""ANIO deterministic preflight evaluator.
+
+Runs after the source archive and overlay are assembled, before Flutter builds.
+It checks project layout, required news UI integration, taxonomy tests, and
+repair-script path safety. It is intentionally deterministic and never edits
+application source code.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import os
+
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT.parent.parent
+SUMMARY = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+
+REQUIRED = {
+    "Flutter manifest": PROJECT / "pubspec.yaml",
+    "application entrypoint": PROJECT / "lib" / "main.dart",
+    "news category classifier": PROJECT / "lib" / "features" / "news" / "news_category_style.dart",
+    "news list page": PROJECT / "lib" / "features" / "news" / "news_page.dart",
+    "assistant news preview": PROJECT / "lib" / "features" / "assistant" / "news_assistant_panel.dart",
+    "category tests": PROJECT / "test" / "news_category_style_test.dart",
+    "responsive tests": PROJECT / "test" / "responsive_test.dart",
+    "automatic repair script": PROJECT / "tool" / "auto_repair.sh",
+    "news repair script": PROJECT / "tool" / "apply_news_repairs.py",
+}
+
+def fail(message: str) -> None:
+    print(f"ANIO PREFLIGHT ERROR: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+def main() -> None:
+    print(f"ANIO preflight project: {PROJECT}")
+    missing = [label for label, path in REQUIRED.items() if not path.is_file()]
+    if missing:
+        fail("missing required project files: " + ", ".join(missing))
+
+    manifest = (PROJECT / "pubspec.yaml").read_text(encoding="utf-8")
+    classifier = (PROJECT / "lib/features/news/news_category_style.dart").read_text(encoding="utf-8")
+    news_page = (PROJECT / "lib/features/news/news_page.dart").read_text(encoding="utf-8")
+    assistant = (PROJECT / "lib/features/assistant/news_assistant_panel.dart").read_text(encoding="utf-8")
+    category_tests = (PROJECT / "test/news_category_style_test.dart").read_text(encoding="utf-8")
+    repair = (PROJECT / "tool/apply_news_repairs.py").read_text(encoding="utf-8")
+
+    checks = {
+        "Flutter test dependency declared": bool(re.search(r"(?m)^\s*flutter_test:\s*$", manifest)),
+        "category resolver present": "forArticle(" in classifier and "class NewsCategoryStyle" in classifier,
+        "safe whole-phrase matching present": "_containsPhrase" in classifier,
+        "main news cards use category frame": "NewsCategoryFrame(" in news_page,
+        "assistant previews use category frame": "NewsCategoryFrame(" in assistant,
+        "unclassified-news regression test present": "unclassified stories use a readable general-news frame" in category_tests,
+        "Arabic/Persian normalization test present": "Arabic yeh and kaf variants normalize" in category_tests,
+        "repair script checks taxonomy in correct path": 'lib / "news_category_style.dart"' in repair,
+    }
+    failed = [label for label, passed in checks.items() if not passed]
+    if failed:
+        fail("failed checks: " + ", ".join(failed))
+
+    # Catch the exact duplicated-path regression seen in earlier Actions runs.
+    bad_fragments = (
+        'lib / "features" / "news" / "features" / "news"',
+        'lib/features/news/features/news',
+        'features/news/features/news',
+    )
+    for path in (PROJECT / "tool").glob("*.py"):
+        source = path.read_text(encoding="utf-8")
+        if any(fragment in source for fragment in bad_fragments):
+            fail(f"duplicated news path detected in {path.relative_to(PROJECT)}")
+
+    lines = [
+        "## ANIO preflight evaluator",
+        "- Result: **PASSED**",
+        f"- Project root: {PROJECT.relative_to(ROOT)}",
+        f"- Checks passed: {len(checks) + len(REQUIRED) + 1}",
+        "- Required source/test files: present",
+        "- News list and assistant frame integration: present",
+        "- Category regression tests: present",
+        "- Duplicate-path regression: not detected",
+    ]
+    with SUMMARY.open("a", encoding="utf-8") as stream:
+        stream.write("\n".join(lines) + "\n")
+    print("ANIO preflight PASSED")
+
+if __name__ == "__main__":
+    main()
