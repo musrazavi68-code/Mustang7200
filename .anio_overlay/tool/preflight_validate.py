@@ -2,9 +2,8 @@
 """ANIO deterministic preflight evaluator.
 
 Runs after the source archive and overlay are assembled, before Flutter builds.
-It checks project layout, required news UI integration, taxonomy tests, and
-repair-script path safety. It is intentionally deterministic and never edits
-application source code.
+It applies the deterministic security baseline, then checks project layout,
+required news UI integration, taxonomy tests, and source-path safety.
 """
 from __future__ import annotations
 
