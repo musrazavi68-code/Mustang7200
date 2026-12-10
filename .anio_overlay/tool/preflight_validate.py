@@ -61,6 +61,25 @@ def main() -> None:
     if failed:
         fail("failed checks: " + ", ".join(failed))
 
+    # Resolve every relative Dart import/export/part before invoking Flutter.
+    # This catches overlay/archive mismatches that a file-presence check misses.
+    dart_files = sorted((PROJECT / "lib").rglob("*.dart"))
+    missing_imports = []
+    import_pattern = re.compile(r"""(?m)^\\s*(?:import|export|part)\\s+['"]([^'"]+)['"]""")
+    for dart_file in dart_files:
+        source = dart_file.read_text(encoding="utf-8")
+        for match in import_pattern.finditer(source):
+            uri = match.group(1)
+            if ":" in uri or uri.startswith("/"):
+                continue
+            target = (dart_file.parent / uri).resolve()
+            if not target.is_file():
+                missing_imports.append(
+                    f"{dart_file.relative_to(PROJECT)} -> {uri}"
+                )
+    if missing_imports:
+        fail("unresolved relative Dart imports: " + "; ".join(missing_imports[:20]))
+
     # Catch the exact duplicated-path regression seen in earlier Actions runs.
     bad_fragments = (
         'lib / "features" / "news" / "features" / "news"',
@@ -78,10 +97,12 @@ def main() -> None:
         "## ANIO preflight evaluator",
         "- Result: **PASSED**",
         f"- Project root: {PROJECT.relative_to(ROOT)}",
-        f"- Checks passed: {len(checks) + len(REQUIRED) + 1}",
+        f"- Checks passed: {len(checks) + len(REQUIRED) + 2}",
+        f"- Dart source files checked for local imports: {len(dart_files)}",
         "- Required source/test files: present",
         "- News list and assistant frame integration: present",
         "- Category regression tests: present",
+        "- Relative Dart imports/exports/parts: resolved",
         "- Duplicate-path regression: not detected",
     ]
     with SUMMARY.open("a", encoding="utf-8") as stream:
