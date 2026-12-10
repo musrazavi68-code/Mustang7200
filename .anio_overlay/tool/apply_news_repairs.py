@@ -101,7 +101,7 @@ if "String? _image(XmlElement item, String content, String base)" not in data:
         return null;
       }
     
-      String? _mediaUrl(XmlElement item, String base) {
+      String? _mediaUrl(XmlElement item, String content, String base) {
         for (final node in item.descendants.whereType<XmlElement>()) {
           final type = (node.getAttribute('type') ?? '').toLowerCase();
           final medium = (node.getAttribute('medium') ?? '').toLowerCase();
@@ -110,6 +110,14 @@ if "String? _image(XmlElement item, String content, String base)" not in data:
             return _resolveUrl(raw, base);
           }
         }
+        try {
+          final fragment = html_parser.parseFragment(content);
+          for (final node in fragment.querySelectorAll('iframe, video, source')) {
+            final raw = node.attributes['src'] ?? node.attributes['data-src'];
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+        } catch (_) {}
         return null;
       }
     """
@@ -117,7 +125,7 @@ if "String? _image(XmlElement item, String content, String base)" not in data:
 data = data.replace("      if (r.statusCode != 200) return [];",
                     "      if (r.statusCode != 200) { feedErrors[f.id] = 'HTTP ${r.statusCode}'; successfulFeeds.remove(f.id); return []; }", 1)
 data = data.replace("          image: _image(it, content),\n          published:",
-                    "          image: _image(it, content, link),\n          mediaUrl: _mediaUrl(it, link),\n          published:")
+                    "          image: _image(it, content, link),\n          mediaUrl: _mediaUrl(it, content, link),\n          published:")
 data = data.replace("      return out;\n    } catch (_) {\n      return [];",
                     "      if (out.isEmpty) { feedErrors[f.id] = 'فید پاسخ داد اما مطلب قابل‌خواندن نداشت'; successfulFeeds.remove(f.id); }\n      else { feedErrors.remove(f.id); successfulFeeds.add(f.id); }\n      return out;\n    } catch (e) {\n      feedErrors[f.id] = e.toString().replaceFirst('Exception: ', '');\n      successfulFeeds.remove(f.id);\n      return [];",
                     1)
@@ -440,7 +448,7 @@ if "flutter_test:" not in pubspec_text:
 # Fail the build if any expected repair was silently skipped.
 checks = {
     "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
-    "RSS media extraction": "_mediaUrl(XmlElement item, String base)" in service.read_text(),
+    "RSS media extraction": "_mediaUrl(XmlElement item, String content, String base)" in service.read_text(),
     "feed diagnostics": "feedErrors" in service.read_text() and "successfulFeeds" in service.read_text(),
     "Persian DOM extraction": "dom.Node node" in util.read_text(),
     "shared article image": "ArticleImage(" in news_page.read_text() and "ArticleImage(" in article_page.read_text(),
