@@ -58,6 +58,14 @@ class SportsDataService {
   final raw=view['link'];final page=raw is String&&raw.startsWith('http')?raw:'$_site/league/${league.id}';
   return SportsStandings(leagueName:(view['name']??league.name).toString(),updatedAt:view['persianLastModified']?.toString(),pageUrl:page,groups:groups);
  }
+ Future<String?> loadArticleText(int newsId) async {
+  final payload=await _get('/v1.0/news/$newsId');
+  if(payload is! Map)return null;
+  final body=payload['body']??payload['text']??payload['shortDescription'];
+  if(body==null)return null;
+  final value=body.toString().trim();
+  return value.isEmpty?null:value;
+ }
  Future<List<SportsMediaItem>> loadMostReadNews({int take=8}) async {
   final d=await _get('/v1.0/news/archive/most-visited',query:{'skip':'0','take':'$take'});final items=d is Map?d['items']:null;if(items is! List)return const [];
   return [for(final x in items)if(x is Map&&x['id']!=null)SportsMediaItem(id:'${x['id']}',title:(x['title']??'خبر ورزشی').toString(),url:_safe(x['link'])??'$_site/news/${x['id']}',type:'news',imageUrl:_image(x),views:x['viewCountHumanReadable']?.toString(),publishedAt:x['persianPublishedOn']?.toString())];
