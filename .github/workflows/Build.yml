@@ -29,13 +29,18 @@ jobs:
             echo "artifact_suffix=anio" >> "$GITHUB_OUTPUT"
             echo "source_kind=ANIO redesign source" >> "$GITHUB_OUTPUT"
             SOURCE_KIND="ANIO redesign source"
+          elif [[ -f 'ANIO_source_update(2).zip' ]]; then
+            ZIP='ANIO_source_update(2).zip'
+            echo "artifact_suffix=anio" >> "$GITHUB_OUTPUT"
+            echo "source_kind=ANIO redesign source (uploaded duplicate filename)" >> "$GITHUB_OUTPUT"
+            SOURCE_KIND="ANIO redesign source (uploaded duplicate filename)"
           elif [[ -f mustang720.zip ]]; then
             ZIP=mustang720.zip
             echo "artifact_suffix=legacy" >> "$GITHUB_OUTPUT"
             echo "source_kind=legacy Mustang720 source (ANIO archive not yet committed)" >> "$GITHUB_OUTPUT"
             SOURCE_KIND="legacy Mustang720 source (ANIO archive not yet committed)"
           else
-            echo "::error::Neither ANIO_source_update.zip nor mustang720.zip exists at repository root."
+            echo "::error::Neither ANIO source archive nor mustang720.zip exists at repository root."
             exit 1
           fi
           echo "Selected source: $ZIP"
