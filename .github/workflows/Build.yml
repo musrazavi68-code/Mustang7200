@@ -477,8 +477,29 @@ jobs:
             exit 1
           fi
 
+      - name: Install and launch ANIO on Android emulator
+        if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: |
+            adb install -r src/mustang720/build/app/outputs/flutter-apk/Anio.apk
+            adb shell am force-stop com.anio.app
+            adb shell monkey -p com.anio.app 1
+            sleep 12
+            adb shell pidof com.anio.app
+            if adb logcat -d -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
+              echo "::error::ANIO crashed during Android emulator startup."
+              adb logcat -d -s AndroidRuntime:E
+              exit 1
+            fi
+            echo "ANIO installed and remained running after launch."
+
       - uses: actions/upload-artifact@v7
-        if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
+        if: always() && steps.apk.outcome == 'success' && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
         with:
           name: Anio.apk
           path: src/mustang720/build/app/outputs/flutter-apk/Anio.apk
