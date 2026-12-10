@@ -206,9 +206,9 @@ needle = """          const SizedBox(height: 20),
 replacement = """          if (a.mediaUrl != null) ...[
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: () => launchUrl(Uri.parse(a.mediaUrl!), mode: LaunchMode.externalApplication),
+              onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
               icon: const Icon(Icons.play_circle_fill_rounded),
-              label: const Text('پخش رسانه در پخش‌کننده دستگاه'),
+              label: const Text('تماشای ویدئو در سایت مرجع'),
             ),
           ],
           const SizedBox(height: 20),
