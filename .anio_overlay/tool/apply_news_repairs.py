@@ -371,11 +371,14 @@ if "final SportsDataService _sports" not in article:
   String? _varzesh3Error;""",
         1,
     )
-    article = article.replace(
-        "    WidgetsBinding.instance.addPostFrameCallback((_) {\\n      newsService.recordInterest(widget.article);\\n    });",
-        "    WidgetsBinding.instance.addPostFrameCallback((_) {\\n      newsService.recordInterest(widget.article);\\n    });\\n    _loadVarzesh3Body();",
-        1,
-    )
+    if "_loadVarzesh3Body();" not in article:
+        interest_idx = article.find("newsService.recordInterest(widget.article);")
+        if interest_idx < 0:
+            raise SystemExit("ANIO repair: article interest callback not found")
+        callback_end = article.find("});", interest_idx)
+        if callback_end < 0:
+            raise SystemExit("ANIO repair: article interest callback end not found")
+        article = article[:callback_end + 3] + "\\n    _loadVarzesh3Body();" + article[callback_end + 3:]
     build_marker = "  @override\\n  Widget build(BuildContext context) {"
     remote_method = r'''
   Future<void> _loadVarzesh3Body() async {
@@ -403,9 +406,13 @@ if "final SportsDataService _sports" not in article:
   }
 
 '''
-    if build_marker not in article:
+    build_idx = article.find("Widget build(BuildContext context)")
+    if build_idx < 0:
         raise SystemExit("ANIO repair: article build method marker not found")
-    article = article.replace(build_marker, remote_method + build_marker, 1)
+    override_idx = article.rfind("@override", 0, build_idx)
+    if override_idx < 0:
+        override_idx = build_idx
+    article = article[:override_idx] + remote_method + article[override_idx:]
     article = article.replace(
         ".allMatches(a.content)",
         ".allMatches(_varzesh3Body ?? a.content)",
