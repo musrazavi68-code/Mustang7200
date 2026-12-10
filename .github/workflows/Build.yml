@@ -243,7 +243,25 @@ jobs:
                   raise SystemExit(f"ANIO keystore secret is not valid base64: {exc}")
               if len(raw) < 1024:
                   raise SystemExit("ANIO upload keystore is unexpectedly small.")
-              (android / "app" / "anio-upload-key.jks").write_bytes(raw)
+              keystore_path = android / "app" / "anio-upload-key.jks"
+              keystore_path.write_bytes(raw)
+              # Validate store password and alias before enabling any release build.
+              # Capture keytool output to keep certificate details out of the Actions log.
+              import subprocess
+              validation = subprocess.run(
+                  [
+                      "keytool", "-list", "-keystore", str(keystore_path),
+                      "-storepass", values["ANIO_KEYSTORE_PASSWORD"],
+                      "-alias", values["ANIO_KEY_ALIAS"],
+                  ],
+                  text=True, capture_output=True,
+              )
+              if validation.returncode != 0 or "PrivateKeyEntry" not in validation.stdout:
+                  keystore_path.unlink(missing_ok=True)
+                  raise SystemExit(
+                      "ANIO signing keystore validation failed: verify the keystore, store password, and key alias. "
+                      "No APK was built."
+                  )
               props = (
                   "storeFile=app/anio-upload-key.jks\n"
                   f"storePassword={values['ANIO_KEYSTORE_PASSWORD']}\n"
