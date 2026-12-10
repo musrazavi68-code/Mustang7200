@@ -156,6 +156,93 @@ jobs:
           grep -q 'applicationId = "com.anio.app"' android/app/build.gradle.kts || grep -q 'applicationId "com.anio.app"' android/app/build.gradle
           echo "Android package ID: com.anio.app (separate from legacy Mustang720 package)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Configure persistent ANIO release signing (GitHub Secrets)
+        env:
+          ANIO_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANIO_UPLOAD_KEYSTORE_BASE64 }}
+          ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
+          ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
+          ANIO_KEY_PASSWORD: ${{ secrets.ANIO_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import base64, os
+          from pathlib import Path
+          names = ["ANIO_UPLOAD_KEYSTORE_BASE64", "ANIO_KEYSTORE_PASSWORD", "ANIO_KEY_ALIAS", "ANIO_KEY_PASSWORD"]
+          values = {name: os.environ.get(name, "") for name in names}
+          configured = [bool(value) for value in values.values()]
+          if any(configured) and not all(configured):
+              raise SystemExit("ANIO signing secrets are incomplete; configure all four repository secrets together.")
+          android = Path("android")
+          if all(configured):
+              try:
+                  raw = base64.b64decode(values["ANIO_UPLOAD_KEYSTORE_BASE64"], validate=True)
+              except Exception as exc:
+                  raise SystemExit(f"ANIO keystore secret is not valid base64: {exc}")
+              if len(raw) < 1024:
+                  raise SystemExit("ANIO upload keystore is unexpectedly small.")
+              (android / "app" / "anio-upload-key.jks").write_bytes(raw)
+              props = (
+                  "storeFile=app/anio-upload-key.jks\\n"
+                  f"storePassword={values['ANIO_KEYSTORE_PASSWORD']}\\n"
+                  f"keyAlias={values['ANIO_KEY_ALIAS']}\\n"
+                  f"keyPassword={values['ANIO_KEY_PASSWORD']}\\n"
+              )
+              (android / "key.properties").write_text(props)
+              print("Persistent ANIO upload signing key configured.")
+          else:
+              print("::warning::ANIO signing secrets are not configured. This build will use an ephemeral debug key and cannot safely update a previously installed debug-signed build.")
+          gradle = android / "app" / "build.gradle.kts"
+          text = gradle.read_text()
+          if "keystorePropertiesFile" not in text:
+              text = text.replace(
+                  "plugins {",
+                  "import java.util.Properties\\n\\nplugins {",
+                  1
+              )
+              marker = "}\\n\\nandroid {"
+              setup = """}
+
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          val keystoreProperties = Properties()
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(keystorePropertiesFile.inputStream())
+          }
+
+          android {"""
+              if marker not in text:
+                  raise SystemExit("Could not locate generated Android Gradle android block.")
+              text = text.replace(marker, setup, 1)
+              marker = "    buildTypes {\\n        release {\\n            signingConfig = signingConfigs.getByName(\\"debug\\")\\n        }\\n    }"
+              replacement = """    signingConfigs {
+                  if (keystorePropertiesFile.exists()) {
+                      create("anioRelease") {
+                          keyAlias = keystoreProperties["keyAlias"] as String
+                          keyPassword = keystoreProperties["keyPassword"] as String
+                          storeFile = file(keystoreProperties["storeFile"] as String)
+                          storePassword = keystoreProperties["storePassword"] as String
+                      }
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      signingConfig = if (keystorePropertiesFile.exists()) {
+                          signingConfigs.getByName("anioRelease")
+                      } else {
+                          signingConfigs.getByName("debug")
+                      }
+                  }
+              }"""
+              if marker not in text:
+                  raise SystemExit("Could not locate generated release debug-signing block.")
+              text = text.replace(marker, replacement, 1)
+              gradle.write_text(text)
+          PY
+          if [[ -f android/key.properties ]]; then
+            echo "- APK signing: persistent ANIO upload key" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "- APK signing: ephemeral debug key (development only; not update-safe)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Set ANIO Android display name
         run: |
           M=android/app/src/main/AndroidManifest.xml
