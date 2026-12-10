@@ -74,7 +74,7 @@ jobs:
         run: |
           cp -r lib /tmp/lib_backup
           cp pubspec.yaml /tmp/pubspec_backup.yaml
-          flutter create . --platforms=android,web --org com.mustang720 --project-name mustang720
+          flutter create . --platforms=android,web --org com.anio --project-name app
           rm -rf lib
           cp -r /tmp/lib_backup lib
           cp /tmp/pubspec_backup.yaml pubspec.yaml
@@ -84,6 +84,31 @@ jobs:
         run: |
           M=android/app/src/main/AndroidManifest.xml
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+
+      - name: Set ANIO application identity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Android app Gradle file not found")
+          s = p.read_text()
+          s, n_ns = re.subn(r'namespace\\s*=\\s*"[^"]+"', 'namespace = "com.anio.app"', s, count=1)
+          s, n_id = re.subn(r'applicationId\\s*=\\s*"[^"]+"', 'applicationId = "com.anio.app"', s, count=1)
+          if n_id == 0:
+              s, n_id = re.subn(r'applicationId\\s+"[^"]+"', 'applicationId "com.anio.app"', s, count=1)
+          if n_id != 1:
+              raise SystemExit("Could not set Android applicationId to com.anio.app")
+          if n_ns == 0:
+              s, n_ns = re.subn(r'namespace\\s+"[^"]+"', 'namespace "com.anio.app"', s, count=1)
+          p.write_text(s)
+          print("Android applicationId: com.anio.app")
+          PY
+          grep -q 'applicationId = "com.anio.app"' android/app/build.gradle.kts || grep -q 'applicationId "com.anio.app"' android/app/build.gradle
+          echo "Android package ID: com.anio.app (separate from legacy Mustang720 package)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set ANIO Android display name
         run: |
@@ -155,16 +180,40 @@ jobs:
             echo "WEB_STATUS=success" >> "$GITHUB_ENV"
           fi
 
-      - name: Verify platform build results
+      - name: Verify Android APK installability and platform builds
         if: always()
         run: |
           APK_OK=false
           WEB_OK=false
-          [[ -f build/app/outputs/flutter-apk/app-release.apk ]] && APK_OK=true
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          [[ -f "$APK" && -s "$APK" ]] && APK_OK=true
           [[ -f build/web/index.html ]] && WEB_OK=true
           if [[ "$APK_OK" == true ]]; then
-            cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/ANIO.apk
-            test -s build/app/outputs/flutter-apk/ANIO.apk
+            cp "$APK" build/app/outputs/flutter-apk/ANIO.apk
+            APK=build/app/outputs/flutter-apk/ANIO.apk
+            BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+            AAPT="$BT/aapt"
+            APKSIGNER="$BT/apksigner"
+            ZIPALIGN="$BT/zipalign"
+            test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
+            "$ZIPALIGN" -c -v 4 "$APK"
+            "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
+            "$AAPT" dump badging "$APK" | tee apk-badging.txt
+            grep -q "package: name='com.anio.app'" apk-badging.txt
+            grep -q "application-label:'ANIO'" apk-badging.txt
+            grep -q "native-code:.*arm64-v8a" apk-badging.txt
+            grep -q "native-code:.*armeabi-v7a" apk-badging.txt
+            sha256sum "$APK" | tee ANIO.apk.sha256
+            {
+              echo "## Android installability checks"
+              echo "- APK signature: verified"
+              echo "- ZIP alignment: verified"
+              echo "- Package ID: com.anio.app"
+              echo "- App label: ANIO"
+              echo "- ARM64 and ARMv7 native libraries: present"
+              echo "- APK size: $(du -h "$APK" | cut -f1)"
+              echo "- SHA-256: $(cut -d ' ' -f1 ANIO.apk.sha256)"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
           {
             echo "## Platform build results"
@@ -237,7 +286,7 @@ jobs:
         run: |
           cp -R lib /tmp/anio-ios-lib
           cp pubspec.yaml /tmp/anio-ios-pubspec.yaml
-          flutter create . --platforms=ios --org com.mustang720 --project-name mustang720
+          flutter create . --platforms=ios --org com.anio --project-name app
           rm -rf lib
           cp -R /tmp/anio-ios-lib lib
           cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
