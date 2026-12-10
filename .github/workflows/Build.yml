@@ -252,7 +252,9 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
+  # iPhone builds are paused until the user explicitly requests them.
   ios-build:
+    if: false
     name: Build iPhone app (unsigned validation)
     runs-on: macos-latest
     steps:
