@@ -76,7 +76,8 @@ helpers = r"""
         final resolved = _resolveUrl(raw, base);
         if (resolved != null) return resolved;
       }
-      final parent = node.parent;\n      if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
+      final parent = node.parent;
+      if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
         final resolved = _resolveUrl(node.innerText, base);
         if (resolved != null) return resolved;
       }
