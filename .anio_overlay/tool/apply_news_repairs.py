@@ -38,7 +38,7 @@ replace_once(models,
 data = service.read_text()
 if "package:html/parser.dart" not in data:
     data = data.replace("import 'package:xml/xml.dart';",
-                        "import 'package:xml/xml.dart';\\nimport 'package:html/parser.dart' as html_parser;", 1)
+                        "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
 data = data.replace("  bool refreshing = false;\n  DateTime? lastUpdate;",
                     "  bool refreshing = false;\n  DateTime? lastUpdate;\n  final Map<String, String> feedErrors = {};\n  final Set<String> successfulFeeds = {};", 1)
 data = data.replace(
