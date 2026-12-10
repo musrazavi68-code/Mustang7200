@@ -3,6 +3,7 @@ import 'dart:math';
 import 'dart:typed_data';
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../news/article_page.dart';
@@ -72,191 +73,271 @@ class _WeatherPageState extends State<WeatherPage> {
   }
 }
 
-class LudoPage extends StatefulWidget { const LudoPage({super.key}); @override State<LudoPage> createState()=>_LudoPageState(); }
-class _LudoPageState extends State<LudoPage> {
-  int red = 0, blue = 0, turn = 0, dice = 1;
-  bool ai = true, busy = false;
-  final rng = Random();
-
-  int _humanRoll() => rng.nextInt(6) + 1;
-
-  // Gentle catch-up weighting for the first adaptive opponent prototype.
-  int _aiRoll() {
-    final behindBy = red - blue;
-    if (behindBy >= 8 && rng.nextInt(5) == 0) return 6;
-    return _humanRoll();
-  }
-
-  Future<void> roll() async {
-    if (busy || red >= 30 || blue >= 30 || (ai && turn == 1)) return;
-    setState(() => busy = true);
-
-    final playerRoll = _humanRoll();
-    if (!mounted) return;
-    setState(() {
-      dice = playerRoll;
-      if (turn == 0) {
-        red = min(30, red + playerRoll);
-      } else {
-        blue = min(30, blue + playerRoll);
-      }
-      if (playerRoll != 6) turn = turn == 0 ? 1 : 0;
-    });
-
-    // In human-vs-human mode the next player rolls manually.
-    // In AI mode, the opponent completes its turn here, including a six bonus.
-    if (ai && red < 30 && turn == 1) {
-      do {
-        await Future.delayed(const Duration(milliseconds: 550));
-        if (!mounted) return;
-        final aiRoll = _aiRoll();
-        setState(() {
-          dice = aiRoll;
-          blue = min(30, blue + aiRoll);
-          if (aiRoll != 6) turn = 0;
-        });
-      } while (mounted && ai && turn == 1 && red < 30 && blue < 30);
-    }
-
-    if (mounted) setState(() => busy = false);
-  }
-
-  Widget track(String name, int value, Color color) => Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('$name  $value/30', style: const TextStyle(color: Colors.white)),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(
-            value: value / 30,
-            minHeight: 16,
-            color: color,
-            backgroundColor: Colors.white12,
-          ),
-        ],
-      );
-  Widget _board() => Center(
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 5,
-          runSpacing: 5,
-          children: [
-            for (var cell = 1; cell <= 30; cell++)
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: cell % 5 == 0 ? const Color(0xFF254B70) : const Color(0xFF193653),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white24),
-                ),
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    Text('$cell', style: const TextStyle(color: Colors.white54, fontSize: 10)),
-                    if (red == cell || blue == cell)
-                      Align(
-                        alignment: red == cell && blue == cell ? Alignment.topCenter : Alignment.center,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            if (red == cell) const CircleAvatar(radius: 8, backgroundColor: Colors.redAccent),
-                            if (red == cell && blue == cell) const SizedBox(width: 2),
-                            if (blue == cell) const CircleAvatar(radius: 8, backgroundColor: Colors.lightBlueAccent),
-                          ],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-          ],
-        ),
-      );
-
+class LudoPage extends StatelessWidget {
+  const LudoPage({super.key});
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('منچ دونفره')),
-        body: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            SwitchListTile(
-              title: const Text('حریف هوشمند تطبیقی (آزمایشی)'),
-              subtitle: const Text('خاموش: بازی دونفره روی یک دستگاه'),
-              value: ai,
-              onChanged: busy ? null : (value) => setState(() {
-                ai = value;
-                turn = 0;
-              }),
-            ),
-            Container(
-              padding: const EdgeInsets.all(18),
-              decoration: BoxDecoration(
-                color: navy,
-                borderRadius: BorderRadius.circular(22),
-              ),
-              child: Column(
-                children: [
-                  Text(
-                    red >= 30 || blue >= 30
-                        ? 'پایان بازی'
-                        : 'نوبت ${turn == 0 ? 'قرمز' : (ai ? 'هوش مصنوعی' : 'آبی')}',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                  track('بازیکن قرمز', red, Colors.redAccent),
-                  const SizedBox(height: 15),
-                  track(ai ? 'هوش مصنوعی' : 'بازیکن آبی', blue, Colors.lightBlueAccent),
-                  const SizedBox(height: 14),
-                  _board(),
-                  const SizedBox(height: 18),
-                  Text('🎲 $dice', style: const TextStyle(color: Colors.white, fontSize: 34)),
-                  FilledButton(
-                    onPressed: busy || red >= 30 || blue >= 30 || (ai && turn == 1)
-                        ? null
-                        : roll,
-                    child: Text(busy ? 'در حال بازی...' : 'پرتاب تاس'),
-                  ),
-                  if (red >= 30 || blue >= 30)
-                    Text(
-                      red >= 30 ? 'بازیکن قرمز برنده شد!' : (ai ? 'هوش مصنوعی برنده شد!' : 'بازیکن آبی برنده شد!'),
-                      style: const TextStyle(color: Colors.amber, fontWeight: FontWeight.bold),
-                    ),
-                  TextButton(
-                    onPressed: busy
-                        ? null
-                        : () => setState(() {
-                              red = 0;
-                              blue = 0;
-                              turn = 0;
-                              dice = 1;
-                            }),
-                    child: const Text('شروع دوباره', style: TextStyle(color: Colors.white)),
-                  ),
-                ],
-              ),
-            ),
-            const Text(
-              'این نسخه مسیر امتیازی ۳۰ خانه‌ای است. نوبت‌دهی و تاس اضافه در حالت حریف هوشمند اصلاح شده؛ تخته کامل منچ، چهار مهره، برخوردها و قوانین استاندارد هنوز در مرحله تکمیل هستند.',
-              style: TextStyle(color: Colors.grey, fontSize: 11),
-            ),
-          ],
-        ),
-      );
+    appBar: AppBar(title: const Text('منچ دو نفره')),
+    body: Padding(padding: const EdgeInsets.all(20), child: Column(
+      mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.casino_rounded, size: 76, color: Color(0xFFFFD479)),
+        const SizedBox(height: 16),
+        const Text('حریف خودت را انتخاب کن', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 8),
+        const Text('چهار مهره برای هر بازیکن، خروج با عدد ۶، خانه امن، زدن مهره حریف و رسیدن به خانه پایانی.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, height: 1.7)),
+        const SizedBox(height: 24),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          icon: const Icon(Icons.smart_toy_rounded), label: const Text('بازی با روبات'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LudoMatchPage(vsRobot: true))),
+        )),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          icon: const Icon(Icons.people_alt_rounded), label: const Text('بازی با انسان'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LudoMatchPage(vsRobot: false))),
+        )),
+      ],
+    )),
+  );
+}
+
+class LudoMatchPage extends StatefulWidget {
+  final bool vsRobot;
+  const LudoMatchPage({super.key, required this.vsRobot});
+  @override
+  State<LudoMatchPage> createState() => _LudoMatchPageState();
+}
+
+class _LudoMatchPageState extends State<LudoMatchPage> {
+  static const int finish = 57;
+  static const List<int> safeSquares = [0, 8, 13, 21, 26, 34, 39, 47];
+  static const List<Color> colors = [Color(0xFFE84A5F), Color(0xFF35B7E8)];
+  static const List<List<int>> track = [
+    [0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0],[9,0],[10,0],[11,0],[12,0],[13,0],
+    [13,1],[13,2],[13,3],[13,4],[13,5],[13,6],[13,7],[13,8],[13,9],[13,10],[13,11],[13,12],[13,13],
+    [12,13],[11,13],[10,13],[9,13],[8,13],[7,13],[6,13],[5,13],[4,13],[3,13],[2,13],[1,13],[0,13],
+    [0,12],[0,11],[0,10],[0,9],[0,8],[0,7],[0,6],[0,5],[0,4],[0,3],[0,2],[0,1],
+  ];
+  static const List<List<List<int>>> homes = [
+    [[2,2],[4,2],[2,4],[4,4]],
+    [[9,9],[11,9],[9,11],[11,11]],
+  ];
+  static const List<List<List<int>>> lanes = [
+    [[1,1],[2,2],[3,3],[4,4],[5,5],[6,6]],
+    [[12,12],[11,11],[10,10],[9,9],[8,8],[7,7]],
+  ];
+  final rng = Random();
+  List<int> red = [-1,-1,-1,-1];
+  List<int> blue = [-1,-1,-1,-1];
+  int turn = 0, dice = 1;
+  bool rolled = false, busy = false, won = false;
+  String? status;
+
+  List<int> get active => turn == 0 ? red : blue;
+  List<int> get opponent => turn == 0 ? blue : red;
+  int get startOffset => turn == 0 ? 0 : 26;
+  List<int> legal(int roll, List<int> pawns) => [
+    for (var i=0;i<4;i++)
+      if ((pawns[i] == -1 && roll == 6) || (pawns[i] >= 0 && pawns[i] < finish && pawns[i] + roll <= finish)) i,
+  ];
+
+  Future<void> rollDice() async {
+    if (busy || rolled || won || (widget.vsRobot && turn == 1)) return;
+    setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
+    await HapticFeedback.mediumImpact();
+    final moves = legal(dice, active);
+    if (moves.isEmpty) {
+      setState(() { status = 'حرکت مجاز نیست؛ نوبت بعدی.'; rolled = false; if (dice != 6) turn = 1-turn; busy = false; });
+      if (mounted && widget.vsRobot && turn == 1) await robotTurn();
+    } else if (moves.length == 1) {
+      await movePawn(moves.first);
+    } else {
+      setState(() { status = 'یکی از مهره‌های روشن را انتخاب کن.'; busy = false; });
+    }
+  }
+
+  Future<void> robotTurn() async {
+    if (!mounted || won || turn != 1) return;
+    await Future.delayed(const Duration(milliseconds: 500));
+    if (!mounted) return;
+    setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
+    final moves = legal(dice, blue);
+    if (moves.isEmpty) {
+      setState(() { status = 'روبات حرکت مجاز ندارد.'; rolled = false; turn = 0; busy = false; });
+      return;
+    }
+    var choice = moves.first, best = -999;
+    for (final i in moves) {
+      final next = blue[i] == -1 ? 0 : blue[i] + dice;
+      final global = (26 + next) % 52;
+      final capture = !safeSquares.contains(global) && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
+      final score = (capture ? 100 : 0) + next;
+      if (score > best) { best = score; choice = i; }
+    }
+    await Future.delayed(const Duration(milliseconds: 300));
+    if (mounted) await movePawn(choice);
+  }
+
+  Future<void> movePawn(int index) async {
+    if (!rolled || index < 0 || index > 3) return;
+    final pawns = active;
+    final old = pawns[index];
+    if ((old == -1 && dice != 6) || (old >= 0 && old + dice > finish)) return;
+    final next = old == -1 ? 0 : old + dice;
+    setState(() {
+      pawns[index] = next;
+      if (next < 52) {
+        final landing = (startOffset + next) % 52;
+        if (!safeSquares.contains(landing)) {
+          for (var j=0;j<4;j++) {
+            final other = opponent[j];
+            final otherGlobal = ( (turn == 0 ? 26 : 0) + other) % 52;
+            if (other >= 0 && other < 52 && otherGlobal == landing) opponent[j] = -1;
+          }
+        }
+      }
+      rolled = false;
+      won = pawns.every((p) => p == finish);
+      status = next == finish ? 'مهره به خانه پایانی رسید!' : 'حرکت انجام شد.';
+      if (!won && dice != 6) turn = 1-turn;
+      busy = false;
+    });
+    await HapticFeedback.heavyImpact();
+    if (mounted && !won && widget.vsRobot && turn == 1) await robotTurn();
+  }
+
+  void reset() => setState(() {
+    red=[-1,-1,-1,-1]; blue=[-1,-1,-1,-1];
+    turn=0; dice=1; rolled=false; busy=false; won=false; status=null;
+  });
+
+  Widget token(Color color, int n, {bool enabled=false, VoidCallback? onTap}) => GestureDetector(
+    onTap: enabled ? onTap : null,
+    child: Container(
+      margin: const EdgeInsets.all(1),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(begin: Alignment.topLeft,end: Alignment.bottomRight,colors:[color.withOpacity(.72),color]),
+        border: Border.all(color: enabled ? Colors.amber : Colors.white, width: enabled ? 2.5 : 1),
+        boxShadow: const [BoxShadow(color: Colors.black38,blurRadius: 3,offset: Offset(1,2))],
+      ),
+      child: Center(child: Text('${n+1}',style: const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.w900))),
+    ),
+  );
+
+  Widget board() => AspectRatio(aspectRatio:1,child:LayoutBuilder(builder:(context,box){
+    final size=box.maxWidth, cell=size/14;
+    final valid=rolled && !(widget.vsRobot && turn==1) ? legal(dice,active).toSet() : <int>{};
+    final cells=<Widget>[];
+    for(var y=0;y<14;y++) for(var x=0;x<14;x++) {
+      final trackIndex=track.indexWhere((p)=>p[0]==x&&p[1]==y);
+      final homeRed=homes[0].indexWhere((p)=>p[0]==x&&p[1]==y);
+      final homeBlue=homes[1].indexWhere((p)=>p[0]==x&&p[1]==y);
+      Color? fill;
+      if(trackIndex>=0) fill=const Color(0xFF315474);
+      if(homeRed>=0) fill=Colors.red.withOpacity(.22);
+      if(homeBlue>=0) fill=Colors.lightBlue.withOpacity(.22);
+      final occupants=<Widget>[];
+      for(var player=0;player<2;player++) {
+        final ps=player==0?red:blue;
+        for(var i=0;i<4;i++) {
+          final progress=ps[i];
+          var px=-1,py=-1;
+          if(progress==-1){px=homes[player][i][0];py=homes[player][i][1];}
+          else if(progress<52){final p=track[((player==0?0:26)+progress)%52];px=p[0];py=p[1];}
+          else {final p=lanes[player][progress-52];px=p[0];py=p[1];}
+          if(px==x&&py==y) {
+            final canTap=player==turn && valid.contains(i);
+            occupants.add(token(colors[player],i,enabled:canTap,onTap:()=>movePawn(i)));
+          }
+        }
+      }
+      cells.add(Positioned(left:x*cell,top:y*cell,width:cell,height:cell,child:Container(
+        margin:const EdgeInsets.all(1),
+        decoration:BoxDecoration(color:fill??const Color(0xFF122B45),borderRadius:BorderRadius.circular(4),border:Border.all(color:Colors.white10)),
+        child:occupants.isEmpty?(trackIndex>=0?Center(child:Text('${trackIndex+1}',style:const TextStyle(color:Colors.white24,fontSize:7))):null)
+          :Stack(children:[for(var i=0;i<occupants.length;i++)Positioned.fill(child:Padding(padding:EdgeInsets.all(i*1.5),child:occupants[i]))]),
+      )));
+    }
+    return Container(decoration:BoxDecoration(color:const Color(0xFF0B1E33),borderRadius:BorderRadius.circular(14),border:Border.all(color:const Color(0xFF76CFFF),width:2)),child:Stack(children:cells));
+  }));
+
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.vsRobot?'منچ با روبات':'منچ دو نفره'),actions:[IconButton(onPressed:reset,icon:const Icon(Icons.refresh_rounded))]),
+    body:ListView(padding:const EdgeInsets.all(14),children:[
+      Row(children:[
+        Expanded(child:Text('🔴 شما  ${red.where((p)=>p==57).length}/4',style:const TextStyle(fontWeight:FontWeight.w900))),
+        Expanded(child:Text('🔵 ${widget.vsRobot?'روبات':'بازیکن دوم'}  ${blue.where((p)=>p==57).length}/4',textAlign:TextAlign.end,style:const TextStyle(fontWeight:FontWeight.w900))),
+      ]),
+      const SizedBox(height:10),board(),const SizedBox(height:14),
+      Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(18)),child:Column(children:[
+        Text(won?(turn==0?'قرمز برنده شد!':'آبی برنده شد!'):'نوبت ${turn==0?'قرمز':'آبی'}',style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900)),
+        Text('🎲 $dice',style:const TextStyle(color:Color(0xFFFFD479),fontSize:38)),
+        if(status!=null)Text(status!,style:const TextStyle(color:Colors.white70,fontSize:12)),
+        FilledButton(onPressed:busy||won||rolled||(widget.vsRobot&&turn==1)?null:rollDice,child:Text(busy?'در حال حرکت...':'پرتاب تاس')),
+        if(rolled)const Text('مهره روشن را انتخاب کن؛ برای خروج از خانه عدد ۶ لازم است.',style:TextStyle(color:Colors.white70,fontSize:11)),
+      ])),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('قواعد: چهار مهره برای هر بازیکن، خروج با ۶، خانه امن، زدن مهره حریف و رسیدن دقیق به خانه پایانی. حریف روبات به‌صورت خودکار نوبت می‌گیرد.',style:TextStyle(color:Colors.grey,fontSize:11,height:1.6))),
+    ]),
+  );
 }
 
 class PianoPage extends StatefulWidget { const PianoPage({super.key}); @override State<PianoPage> createState()=>_PianoPageState(); }
 class _PianoPageState extends State<PianoPage> {
-  final player=AudioPlayer(); final hz=[261.63,293.66,329.63,349.23,392.0,440.0,493.88,523.25]; final names=['دو','رِ','می','فا','سُل','لا','سی','دو']; String label='یک کلید را لمس کن';
-  Uint8List wav(double f){const rate=22050,n=8820;final b=ByteData(44+n*2);void u16(int o,int v)=>b.setUint16(o,v,Endian.little);void u32(int o,int v)=>b.setUint32(o,v,Endian.little);for(var i=0;i<4;i++){b.setUint8(i,'RIFF'.codeUnitAt(i));b.setUint8(8+i,'WAVE'.codeUnitAt(i));b.setUint8(12+i,'fmt '.codeUnitAt(i));b.setUint8(36+i,'data'.codeUnitAt(i));}u32(4,36+n*2);u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);u32(40,n*2);for(var i=0;i<n;i++){final t=i/rate;final env=min(1.0,min(t/.02,(.4-t)/.07));b.setInt16(44+i*2,(sin(2*pi*f*t)*env*.35*32767).round(),Endian.little);}return b.buffer.asUint8List();}
-  Future<void> play(int i)async{setState(()=>label='نت ${names[i]}');await player.stop();await player.play(BytesSource(wav(hz[i])));}
+  final player=AudioPlayer();
+  final whiteHz=<double>[261.63,293.66,329.63,349.23,392.00,440.00,493.88,523.25,587.33,659.25,698.46,783.99,880.00,987.77,1046.50];
+  final whiteNames=<String>['دو','رِ','می','فا','سُل','لا','سی','دو','رِ','می','فا','سُل','لا','سی','دو'];
+  final blackAfter=<int>[0,1,3,4,5,7,8,10,11,12];
+  final blackHz=<double>[277.18,311.13,369.99,415.30,466.16,554.37,622.25,739.99,830.61,932.33];
+  int theme=0;
+  String label='یک کلاویه را لمس کن';
+  final palettes=<List<Color>>[
+    [const Color(0xFFFFD88A),Colors.white,const Color(0xFF182D4A)],
+    [const Color(0xFFB8E7FF),const Color(0xFFF5FBFF),const Color(0xFF163C5B)],
+    [const Color(0xFFF6B7D2),const Color(0xFFFFF2F7),const Color(0xFF6B3150)],
+  ];
+  Uint8List wav(double f) {
+    const rate=22050, samples=11025;
+    final data=ByteData(44+samples*2);
+    void u16(int o,int v)=>data.setUint16(o,v,Endian.little);
+    void u32(int o,int v)=>data.setUint32(o,v,Endian.little);
+    for(var i=0;i<4;i++){data.setUint8(i,'RIFF'.codeUnitAt(i));data.setUint8(8+i,'WAVE'.codeUnitAt(i));data.setUint8(12+i,'fmt '.codeUnitAt(i));data.setUint8(36+i,'data'.codeUnitAt(i));}
+    u32(4,36+samples*2);u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);u32(40,samples*2);
+    for(var i=0;i<samples;i++){final t=i/rate;final envelope=min(1.0,min(t/.015,(.5-t)/.10));final tone=sin(2*pi*f*t)+.22*sin(4*pi*f*t);data.setInt16(44+i*2,(tone*envelope*.28*32767).round(),Endian.little);}
+    return data.buffer.asUint8List();
+  }
+  Future<void> play(double hz,String note) async {
+    setState(()=>label='نت $note');
+    await HapticFeedback.mediumImpact();
+    await player.stop();
+    await player.play(BytesSource(wav(hz)));
+  }
   @override void dispose(){player.dispose();super.dispose();}
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('پیانوی مجازی')),body:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
-    Text(label,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:20),
-    Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<8;i++)Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:Material(color:i==0||i==7?const Color(0xFFFFD88A):Colors.white,elevation:4,borderRadius:BorderRadius.circular(8),child:InkWell(onTap:()=>play(i),child:Align(alignment:Alignment.bottomCenter,child:Padding(padding:const EdgeInsets.only(bottom:16),child:Text(names[i],style:const TextStyle(color:navy,fontWeight:FontWeight.bold))))))))])),
-    const Text('صدای نت‌ها روی دستگاه تولید می‌شود؛ نیازی به اینترنت نیست.',style:TextStyle(color:Colors.grey,fontSize:11)),
-  ])));
+  @override Widget build(BuildContext context) {
+    final palette=palettes[theme];
+    return Scaffold(appBar:AppBar(title:const Text('پیانوی مجازی')),body:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+      Text(label,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+      const SizedBox(height:10),
+      Wrap(spacing:8,children:[for(var i=0;i<palettes.length;i++)ChoiceChip(label:Text(['کلاسیک','یخی','فانتزی'][i]),selected:theme==i,onSelected:(_)=>setState(()=>theme=i))]),
+      const SizedBox(height:12),
+      Expanded(child:LayoutBuilder(builder:(context,box){
+        final keyWidth=box.maxWidth/whiteHz.length, blackWidth=keyWidth*.62;
+        return Stack(clipBehavior:Clip.none,children:[
+          Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            for(var i=0;i<whiteHz.length;i++)Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:1),child:Material(
+              color:palette[1],elevation:5,borderRadius:BorderRadius.circular(7),
+              child:InkWell(onTap:()=>play(whiteHz[i],whiteNames[i]),child:Align(alignment:Alignment.bottomCenter,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text(whiteNames[i],style:TextStyle(color:palette[2],fontSize:10,fontWeight:FontWeight.bold))))),
+            ))),
+          ]),
+          for(var i=0;i<blackAfter.length;i++)Positioned(left:(blackAfter[i]+1)*keyWidth-blackWidth/2,top:0,width:blackWidth,height:box.maxHeight*.61,
+            child:Material(color:palette[2],elevation:9,borderRadius:const BorderRadius.vertical(bottom:Radius.circular(7)),
+              child:InkWell(onTap:()=>play(blackHz[i],'دیز'),child:const Align(alignment:Alignment.bottomCenter,child:Padding(padding:EdgeInsets.only(bottom:8),child:Icon(Icons.circle,size:5,color:Colors.white54))))),
+        ]);
+      })),
+      const SizedBox(height:12),
+      Text('دو اکتاو • صدای نت‌ها روی دستگاه تولید می‌شود • بازخورد لرزشی هنگام لمس',textAlign:TextAlign.center,style:TextStyle(color:palette[2],fontSize:11)),
+    ])));
+  }
 }
 
 class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}); @override State<FeedManagerPage> createState()=>_FeedManagerPageState(); }
