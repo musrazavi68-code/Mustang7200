@@ -6,6 +6,8 @@ import '../news/article_page.dart';
 import '../news/article_image.dart';
 import '../news/news_page.dart';
 import '../news/news_service.dart';
+import '../sports/sports_hub_page.dart';
+import '../sports/trending_media_panel.dart';
 
 const _anioNavy = Color(0xFF091329);
 const _anioBlue = Color(0xFF1AB8EB);
@@ -32,7 +34,7 @@ class AnioDashboardPage extends StatelessWidget {
               builder: (context, _) => LayoutBuilder(
                 builder: (context, bounds) {
                   final wide = bounds.maxWidth >= 650;
-                  final articles = newsService.sorted(newsService.articles).take(8).toList();
+                  final articles = newsService.personalizedTrending.take(10).toList();
                   return SingleChildScrollView(
                     padding: EdgeInsets.fromLTRB(wide ? 28 : 16, 16, wide ? 28 : 16, 32),
                     child: Center(
@@ -66,7 +68,7 @@ class AnioDashboardPage extends StatelessWidget {
                               ],
                             ),
                             const SizedBox(height: 18),
-                            _mediaPanel(context),
+                            TrendingMediaPanel(articles: articles, onArticleTap: (article) => _open(context, ArticlePage(article))),
                             const SizedBox(height: 16),
                             _assistantPanel(context),
                             const SizedBox(height: 16),
@@ -96,6 +98,7 @@ class AnioDashboardPage extends StatelessWidget {
                               runSpacing: 10,
                               children: [
                                 _quickAction(context, Icons.newspaper_rounded, 'اخبار', () => _open(context, const NewsPage())),
+                                _quickAction(context, Icons.emoji_events_rounded, 'جداول ورزشی', () => _open(context, const SportsHubPage())),
                                 _quickAction(context, Icons.summarize_rounded, 'خلاصه هوشمند', () => _open(context, const AiSummaryPage())),
                                 _quickAction(context, Icons.sports_esports_rounded, 'بازی‌ها', () => _open(context, const GameCenterPage())),
                                 _quickAction(context, Icons.cloud_rounded, 'آب‌وهوا', () => _open(context, const WeatherPage())),
@@ -112,44 +115,6 @@ class AnioDashboardPage extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      );
-
-  Widget _mediaPanel(BuildContext context) => Container(
-        height: 154,
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(26),
-          gradient: const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [Color(0xFF173866), Color(0xFF0D3D70), Color(0xFF26315D)],
-          ),
-          border: Border.all(color: const Color(0xFF2E78B2)),
-          boxShadow: const [BoxShadow(color: Color(0x3327B9F2), blurRadius: 22, offset: Offset(0, 8))],
-        ),
-        child: Stack(
-          children: [
-            const Positioned(right: 0, top: 0, child: Icon(Icons.auto_awesome, color: Color(0x66FFFFFF), size: 28)),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('ویدئوها و اتفاقات برتر امروز', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 15)),
-                const Spacer(),
-                const Text('منتخب خبرها، فناوری و سرگرمی', style: TextStyle(color: Color(0xFFB8D5F0), fontSize: 11)),
-                const Spacer(),
-                Align(
-                  alignment: Alignment.center,
-                  child: FilledButton.icon(
-                    onPressed: () => _open(context, const PortalPage(kind: 'video')),
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: const Text('پخش و کشف ویدئوها'),
-                    style: FilledButton.styleFrom(backgroundColor: const Color(0xFFABD9F2), foregroundColor: _anioNavy),
-                  ),
-                ),
-              ],
-            ),
-          ],
         ),
       );
 
