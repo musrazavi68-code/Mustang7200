@@ -35,3 +35,12 @@ Treat the newly supplied hand sketch (2026-12-10) as the primary visual referenc
 - Resolve category from the source/feed category first. If it is missing or generic, score title and body keywords; ties or low-confidence classifications fall back to general news rather than forcing a wrong category.
 - Use the same resolver anywhere a category frame is rendered, including list cards and assistant search previews; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
 - Add unit tests for category precedence, Persian/Arabic character normalization, keyword fallback, and unknown-category behavior.
+
+
+## Figma design handoff (2026-12-10)
+- Editable Figma file: https://www.figma.com/design/Tu2xGa286wm6Cv4ssQ8XuT
+- Created frames: welcome, daily dashboard, discovery/cards, news, foldable compact (360 px), foldable expanded (720 px), tablet landscape (1024 px), and desktop (1440 px).
+- Phone frames use 390 × 844 px. Responsive samples use 360 × 800, 720 × 900, 1024 × 768, and 1440 × 900 px.
+- Text layers use Noto Sans Arabic for Persian RTL content. Frame and text-layer inventory was read back from Figma; all eight frames and their editable text nodes were verified.
+- Repeated category-chip and news-card local components were created in the file.
+- Current media areas are editable color placeholders, not final licensed photography. The Figma file is a design prototype, not proof that Flutter screens have been fully ported or that Web/iOS builds exist.
