@@ -15,6 +15,7 @@ import '../sports/sports_hub_page.dart';
 import '../telegram/telegram_page.dart';
 import 'feed_url_validator.dart';
 import 'ludo_rules.dart';
+import 'weather_payload_validator.dart';
 
 const navy = Color(0xFF10233D);
 class ExtraHubPage extends StatelessWidget {
@@ -94,7 +95,7 @@ class _WeatherPageState extends State<WeatherPage> {
       final response=await http.get(Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'${p['latitude']}','longitude':'${p['longitude']}','current':'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m','hourly':'temperature_2m,precipitation_probability','daily':'temperature_2m_max,temperature_2m_min,precipitation_probability_max','timezone':'auto','forecast_days':'7'})).timeout(const Duration(seconds:20));
       if(response.statusCode!=200) throw Exception('خطای سرویس پیش‌بینی (${response.statusCode})');
       final payload=jsonDecode(response.body);
-      if(payload is! Map||payload['current'] is! Map||payload['daily'] is! Map) throw Exception('ساختار پاسخ آب‌وهوا معتبر نیست');
+      if(!isValidOpenMeteoPayload(payload)) throw Exception('ساختار پاسخ آب‌وهوا ناقص یا نامعتبر است');
       if(!mounted||generation!=_loadGeneration) return;
       weather=Map<String,dynamic>.from(payload);
     } catch(e) {
