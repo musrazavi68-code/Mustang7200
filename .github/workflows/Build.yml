@@ -74,6 +74,18 @@ jobs:
         with:
           channel: stable
 
+      - name: Restore Flutter and Android build caches
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-anio-flutter-${{ hashFiles('src/mustang720/pubspec.lock') }}-gradle-v1
+          restore-keys: |
+            ${{ runner.os }}-anio-flutter-
+            ${{ runner.os }}-gradle-
+
       - name: Generate Android and Web platform folders
         run: |
           cp -r lib /tmp/lib_backup
@@ -302,6 +314,14 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+
+      - name: Restore Flutter package cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-anio-ios-flutter-${{ hashFiles('src/mustang720/pubspec.lock') }}-v1
+          restore-keys: |
+            ${{ runner.os }}-anio-ios-flutter-
 
       - name: Generate iOS platform project
         working-directory: src/mustang720
