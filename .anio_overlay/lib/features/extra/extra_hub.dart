@@ -14,6 +14,7 @@ import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
 import '../telegram/telegram_page.dart';
 import 'feed_url_validator.dart';
+import 'ludo_rules.dart';
 
 const navy = Color(0xFF10233D);
 class ExtraHubPage extends StatelessWidget {
@@ -209,7 +210,7 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
     await HapticFeedback.mediumImpact();
     final moves = legal(dice, active);
     if (moves.isEmpty) {
-      setState(() { status = 'حرکت مجاز نیست؛ نوبت بعدی.'; rolled = false; if (dice != 6) turn = 1-turn; busy = false; });
+      setState(() { status = 'حرکت مجاز نیست؛ نوبت بعدی.'; rolled = false; turn = nextLudoTurnAfterNoMove(turn, dice); busy = false; });
       if (mounted && widget.vsRobot && turn == 1) await robotTurn();
     } else if (moves.length == 1) {
       await movePawn(moves.first);
@@ -225,7 +226,8 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
     setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
     final moves = legal(dice, blue);
     if (moves.isEmpty) {
-      setState(() { status = 'روبات حرکت مجاز ندارد.'; rolled = false; turn = 0; busy = false; });
+      setState(() { status = 'روبات حرکت مجاز ندارد.'; rolled = false; turn = nextLudoTurnAfterNoMove(turn, dice); busy = false; });
+      if (mounted && turn == 1) await robotTurn();
       return;
     }
     var choice = moves.first, best = -99999;
