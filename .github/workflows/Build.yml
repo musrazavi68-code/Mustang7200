@@ -328,8 +328,8 @@ jobs:
           APK=build/app/outputs/flutter-apk/app-release.apk
           [[ -f "$APK" && -s "$APK" ]] && APK_OK=true
           if [[ "$APK_OK" == true ]]; then
-            cp "$APK" build/app/outputs/flutter-apk/ANIO.apk
-            APK=build/app/outputs/flutter-apk/ANIO.apk
+            cp "$APK" build/app/outputs/flutter-apk/Anio.apk
+            APK=build/app/outputs/flutter-apk/Anio.apk
             BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
             AAPT="$BT/aapt"
             APKSIGNER="$BT/apksigner"
@@ -364,7 +364,7 @@ jobs:
             fi
             grep -q "native-code:.*arm64-v8a" apk-badging.txt
             grep -q "native-code:.*armeabi-v7a" apk-badging.txt
-            sha256sum "$APK" | tee ANIO.apk.sha256
+            sha256sum "$APK" | tee Anio.apk.sha256
             {
               echo "## Android installability checks"
               echo "- APK signature: verified"
@@ -376,12 +376,12 @@ jobs:
               echo "- Minimum/target SDK: 24 / 36"
               echo "- ARM64 and ARMv7 native libraries: present"
               echo "- APK size: $(du -h "$APK" | cut -f1)"
-              echo "- SHA-256: $(cut -d ' ' -f1 ANIO.apk.sha256)"
+              echo "- SHA-256: $(cut -d ' ' -f1 Anio.apk.sha256)"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
           {
             echo "## Platform build results"
-            echo "- Android APK (download/install filename): ANIO.apk ($APK_OK)"\n            echo "- Verified application label: ANIO"
+            echo "- Android APK (download/install filename): Anio.apk ($APK_OK)"\n            echo "- Verified application label: ANIO"
             echo "- Android launcher display name: ANIO"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$APK_OK" != true ]]; then
@@ -391,8 +391,8 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: ANIO-Android-APK
-          path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
+          name: Anio.apk
+          path: src/mustang720/build/app/outputs/flutter-apk/Anio.apk
           if-no-files-found: error
 
       - name: Package extracted Android source for audit
