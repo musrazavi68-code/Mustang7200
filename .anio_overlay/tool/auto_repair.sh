@@ -29,6 +29,7 @@ checks = {
     "Network security config denies cleartext": 'cleartextTrafficPermitted="false"' in network,
     "Proxy cache encrypted": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
     "Proxy source list encrypted": "_sourcesKey" in proxy and "_saveSources()" in proxy,
+    "Proxy source URLs require HTTPS": "uri.scheme == 'https'" in proxy,
     "Legacy plaintext proxy file cleanup": "_legacyStore.delete()" in proxy,
 }
 failed = [name for name, ok in checks.items() if not ok]
