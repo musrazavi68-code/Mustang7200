@@ -172,7 +172,7 @@ jobs:
 
   ios-build:
     name: Build iOS and iPadOS (unsigned validation)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
