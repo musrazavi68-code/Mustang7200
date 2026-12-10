@@ -15,6 +15,7 @@ import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
 import '../telegram/telegram_page.dart';
 import 'feed_url_validator.dart';
+import 'feed_manager_logic.dart';
 import 'ludo_rules.dart';
 import 'weather_payload_validator.dart';
 
