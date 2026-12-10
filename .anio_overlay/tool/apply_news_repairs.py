@@ -429,6 +429,14 @@ if "final SportsDataService _sports" not in article:
     )
 article_page.write_text(article)
 
+# Enable deterministic Flutter unit tests on every build.
+pubspec = root / "pubspec.yaml"
+pubspec_text = pubspec.read_text()
+if "flutter_test:" not in pubspec_text:
+    if "dev_dependencies:" in pubspec_text:
+        raise SystemExit("ANIO repair: dev_dependencies exists but flutter_test is missing; update it explicitly")
+    pubspec.write_text(pubspec_text.rstrip() + "\n\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n")
+
 # Fail the build if any expected repair was silently skipped.
 checks = {
     "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
@@ -439,6 +447,7 @@ checks = {
     "source-site media action": "تماشای ویدئو در سایت مرجع" in article_page.read_text(),
     "full Varzesh3 article": "loadArticleText" in article_page.read_text() and "SportsDataService" in article_page.read_text(),
     "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
+    "Flutter test dependency": "flutter_test:" in pubspec.read_text(),
 }
 missing = [name for name, passed in checks.items() if not passed]
 if missing:
