@@ -10,6 +10,8 @@ article_page = lib / "article_page.dart"
 
 def replace_once(path, old, new, label):
     data = path.read_text()
+    if new in data:
+        return
     if old not in data:
         raise SystemExit(f"ANIO repair: expected source pattern missing: {label}")
     path.write_text(data.replace(old, new, 1))
@@ -34,8 +36,9 @@ replace_once(models,
 
 # Track feed failures visibly; merge newly configured defaults into existing installs.
 data = service.read_text()
-data = data.replace("import 'package:xml/xml.dart';",
-                    "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
+if "package:html/parser.dart" not in data:
+    data = data.replace("import 'package:xml/xml.dart';",
+                        "import 'package:xml/xml.dart';\\nimport 'package:html/parser.dart' as html_parser;", 1)
 data = data.replace("  bool refreshing = false;\n  DateTime? lastUpdate;",
                     "  bool refreshing = false;\n  DateTime? lastUpdate;\n  final Map<String, String> feedErrors = {};\n  final Set<String> successfulFeeds = {};", 1)
 data = data.replace(
@@ -51,65 +54,66 @@ data = data.replace(
     "    feeds.removeWhere((e) => e.id == f.id);\n    feedErrors.remove(f.id);\n    successfulFeeds.remove(f.id);\n    articles.removeWhere",
     1)
 
-start = data.index("  String? _image(XmlElement item, String content) {")
-end = data.index("\n  Future<List<Article>> _fetchFeed(Feed f) async {", start)
-helpers = r"""
-  String? _resolveUrl(String? raw, String base) {
-    if (raw == null) return null;
-    final value = raw.trim().replaceAll('&amp;', '&');
-    if (value.isEmpty || value.startsWith('data:')) return null;
-    final parsed = Uri.tryParse(value);
-    if (parsed == null) return null;
-    final resolved = parsed.hasScheme ? parsed : Uri.tryParse(base)?.resolveUri(parsed);
-    if (resolved == null || !{'http', 'https'}.contains(resolved.scheme)) return null;
-    return resolved.toString();
-  }
-
-  String? _image(XmlElement item, String content, String base) {
-    for (final node in item.descendants.whereType<XmlElement>()) {
-      final local = node.name.local.toLowerCase();
-      final type = (node.getAttribute('type') ?? '').toLowerCase();
-      final medium = (node.getAttribute('medium') ?? '').toLowerCase();
-      final raw = node.getAttribute('url') ?? node.getAttribute('href');
-      if (raw != null && !type.startsWith('video/') && medium != 'video' && (local == 'thumbnail' || local == 'content' ||
-          (local == 'enclosure' && (type.startsWith('image/') || type.isEmpty)))) {
-        final resolved = _resolveUrl(raw, base);
-        if (resolved != null) return resolved;
+if "String? _image(XmlElement item, String content, String base)" not in data:
+    start = data.index("  String? _image(XmlElement item, String content) {")
+    end = data.index("\n  Future<List<Article>> _fetchFeed(Feed f) async {", start)
+    helpers = r"""
+      String? _resolveUrl(String? raw, String base) {
+        if (raw == null) return null;
+        final value = raw.trim().replaceAll('&amp;', '&');
+        if (value.isEmpty || value.startsWith('data:')) return null;
+        final parsed = Uri.tryParse(value);
+        if (parsed == null) return null;
+        final resolved = parsed.hasScheme ? parsed : Uri.tryParse(base)?.resolveUri(parsed);
+        if (resolved == null || !{'http', 'https'}.contains(resolved.scheme)) return null;
+        return resolved.toString();
       }
-      final parent = node.parent;
-      if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
-        final resolved = _resolveUrl(node.innerText, base);
-        if (resolved != null) return resolved;
+    
+      String? _image(XmlElement item, String content, String base) {
+        for (final node in item.descendants.whereType<XmlElement>()) {
+          final local = node.name.local.toLowerCase();
+          final type = (node.getAttribute('type') ?? '').toLowerCase();
+          final medium = (node.getAttribute('medium') ?? '').toLowerCase();
+          final raw = node.getAttribute('url') ?? node.getAttribute('href');
+          if (raw != null && !type.startsWith('video/') && medium != 'video' && (local == 'thumbnail' || local == 'content' ||
+              (local == 'enclosure' && (type.startsWith('image/') || type.isEmpty)))) {
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+          final parent = node.parent;
+          if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
+            final resolved = _resolveUrl(node.innerText, base);
+            if (resolved != null) return resolved;
+          }
+        }
+        try {
+          final fragment = html_parser.parseFragment(content);
+          for (final img in fragment.querySelectorAll('img')) {
+            final raw = img.attributes['src'] ??
+                img.attributes['data-src'] ??
+                img.attributes['data-original'] ??
+                img.attributes['data-lazy-src'] ??
+                img.attributes['srcset']?.split(',').first.trim().split(RegExp(r'\s+')).first;
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+        } catch (_) {}
+        return null;
       }
-    }
-    try {
-      final fragment = html_parser.parseFragment(content);
-      for (final img in fragment.querySelectorAll('img')) {
-        final raw = img.attributes['src'] ??
-            img.attributes['data-src'] ??
-            img.attributes['data-original'] ??
-            img.attributes['data-lazy-src'] ??
-            img.attributes['srcset']?.split(',').first.trim().split(RegExp(r'\s+')).first;
-        final resolved = _resolveUrl(raw, base);
-        if (resolved != null) return resolved;
+    
+      String? _mediaUrl(XmlElement item, String base) {
+        for (final node in item.descendants.whereType<XmlElement>()) {
+          final type = (node.getAttribute('type') ?? '').toLowerCase();
+          final medium = (node.getAttribute('medium') ?? '').toLowerCase();
+          final raw = node.getAttribute('url') ?? node.getAttribute('href');
+          if (raw != null && (type.startsWith('video/') || medium == 'video')) {
+            return _resolveUrl(raw, base);
+          }
+        }
+        return null;
       }
-    } catch (_) {}
-    return null;
-  }
-
-  String? _mediaUrl(XmlElement item, String base) {
-    for (final node in item.descendants.whereType<XmlElement>()) {
-      final type = (node.getAttribute('type') ?? '').toLowerCase();
-      final medium = (node.getAttribute('medium') ?? '').toLowerCase();
-      final raw = node.getAttribute('url') ?? node.getAttribute('href');
-      if (raw != null && (type.startsWith('video/') || medium == 'video')) {
-        return _resolveUrl(raw, base);
-      }
-    }
-    return null;
-  }
-"""
-data = data[:start] + helpers + data[end:]
+    """
+    data = data[:start] + helpers + data[end:]
 data = data.replace("      if (r.statusCode != 200) return [];",
                     "      if (r.statusCode != 200) { feedErrors[f.id] = 'HTTP ${r.statusCode}'; successfulFeeds.remove(f.id); return []; }", 1)
 data = data.replace("          image: _image(it, content),\n          published:",
@@ -349,4 +353,18 @@ elif "newsService.recordInterest(widget.article)" not in article:
     raise SystemExit("ANIO repair: article open callback pattern not found")
 article_page.write_text(article)
 
-print("ANIO Persian text extraction and local interest ranking applied")
+# Fail the build if any expected repair was silently skipped.
+checks = {
+    "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
+    "RSS media extraction": "_mediaUrl(XmlElement item, String base)" in service.read_text(),
+    "feed diagnostics": "feedErrors" in service.read_text() and "successfulFeeds" in service.read_text(),
+    "Persian DOM extraction": "dom.Node node" in util.read_text(),
+    "shared article image": "ArticleImage(" in news_page.read_text() and "ArticleImage(" in article_page.read_text(),
+    "source-site media action": "تماشای ویدئو در سایت مرجع" in article_page.read_text(),
+    "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
+}
+missing = [name for name, passed in checks.items() if not passed]
+if missing:
+    raise SystemExit("ANIO repair verification failed: " + ", ".join(missing))
+
+print("ANIO news, media, Persian extraction and personalization repairs verified")
