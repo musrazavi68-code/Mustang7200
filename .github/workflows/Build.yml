@@ -48,6 +48,7 @@ jobs:
           sha256sum "$ZIP" | tee source-archive.sha256
           mkdir -p src
           unzip -oq "$ZIP" -d src
+          if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
           test -f src/mustang720/pubspec.yaml
           echo "Source selected: $ZIP" >> "$GITHUB_STEP_SUMMARY"
           echo "Source type: $SOURCE_KIND" >> "$GITHUB_STEP_SUMMARY"
