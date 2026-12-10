@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'core/theme.dart';
+import 'core/responsive.dart';
 import 'features/connect/proxy_service.dart';
 import 'features/home/home_page.dart';
 import 'features/extra/extra_hub.dart';
 import 'features/news/news_service.dart';
+import 'features/news/news_page.dart';
+import 'features/games/game_center_page.dart';
+import 'features/ai/ai_summary_page.dart';
 import 'features/telegram/telegram_service.dart';
 
 Future<void> main() async {
@@ -18,41 +22,92 @@ Future<void> main() async {
 
 class AnioApp extends StatelessWidget {
   const AnioApp({super.key});
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: themeController,
-    builder: (context, _) => MaterialApp(
-      title: 'ANIO — All News in One',
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('fa', 'IR'),
-      supportedLocales: const [Locale('fa', 'IR'), Locale('en')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
-      theme: themeController.themeData,
-      home: const AnioHomeShell(),
-    ),
-  );
+        listenable: themeController,
+        builder: (context, _) => MaterialApp(
+          title: 'ANIO — All News in One',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('fa', 'IR'),
+          supportedLocales: const [Locale('fa', 'IR'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: themeController.themeData,
+          home: const AnioHomeShell(),
+        ),
+      );
 }
 
-class AnioHomeShell extends StatelessWidget {
+class AnioHomeShell extends StatefulWidget {
   const AnioHomeShell({super.key});
+
   @override
-  Widget build(BuildContext context) => Stack(children: [
-    const HomePage(),
-    Positioned(
-      right: 14,
-      bottom: 18,
-      child: SafeArea(
-        child: FloatingActionButton.extended(
-          heroTag: 'anio-all-features',
-          icon: const Icon(Icons.widgets_rounded),
-          label: const Text('امکانات'),
-          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExtraHubPage())),
-        ),
-      ),
-    ),
-  ]);
+  State<AnioHomeShell> createState() => _AnioHomeShellState();
+}
+
+class _AnioHomeShellState extends State<AnioHomeShell> {
+  int _destination = 0;
+
+  Widget get _page => switch (_destination) {
+        1 => const NewsPage(),
+        2 => const AiSummaryPage(),
+        3 => const GameCenterPage(),
+        4 => const ExtraHubPage(),
+        _ => const HomePage(),
+      };
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final layout = AnioBreakpoints.fromWidth(constraints.maxWidth);
+          if (layout == AnioLayoutClass.desktop || layout == AnioLayoutClass.tablet) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  Expanded(child: _page),
+                  NavigationRail(
+                    selectedIndex: _destination,
+                    onDestinationSelected: (value) => setState(() => _destination = value),
+                    labelType: NavigationRailLabelType.all,
+                    backgroundColor: const Color(0xFF10233D),
+                    selectedIconTheme: const IconThemeData(color: Color(0xFF8ED8FF)),
+                    unselectedIconTheme: const IconThemeData(color: Colors.white70),
+                    selectedLabelTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
+                    destinations: const [
+                      NavigationRailDestination(icon: Icon(Icons.home_rounded), label: Text('خانه')),
+                      NavigationRailDestination(icon: Icon(Icons.newspaper_rounded), label: Text('اخبار')),
+                      NavigationRailDestination(icon: Icon(Icons.summarize_rounded), label: Text('خلاصه')),
+                      NavigationRailDestination(icon: Icon(Icons.sports_esports_rounded), label: Text('سرگرمی')),
+                      NavigationRailDestination(icon: Icon(Icons.widgets_rounded), label: Text('امکانات')),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
+          return Stack(
+            children: [
+              _page,
+              if (_destination == 0)
+                Positioned(
+                  right: 14,
+                  bottom: 18,
+                  child: SafeArea(
+                    child: FloatingActionButton.extended(
+                      heroTag: 'anio-all-features',
+                      icon: const Icon(Icons.widgets_rounded),
+                      label: const Text('امکانات'),
+                      onPressed: () => setState(() => _destination = 4),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
 }
