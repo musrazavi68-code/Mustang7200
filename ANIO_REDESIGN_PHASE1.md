@@ -41,9 +41,9 @@ The following core flows are present in the Android source and are covered in pa
 4. **News source management — core implemented:** add/edit/remove RSS/Atom sources, URL validation, duplicate prevention, and per-source success/error health indicators. Remaining: favorite/pinning workflow and bulk source-management controls.
 5. **Culture, art, jobs, and video:** dedicated discovery portals and source links are present. Remaining: deeper source-specific ingestion/parsing and verification of publisher availability.
 6. **Media reliability:** URL validation, image fallbacks, Persian/Arabic text normalization, and source diagnostics are present in the source overlay. Remaining: broader fixture coverage across real publisher feeds and offline scenarios.
-7. **Release QA:** CI analyzer, tests, formatting, and source audit pass. Still required: persistent release signing secrets, signed APK build/install verification, physical Android device testing, offline/accessibility checks, and final release review.
+7. **Internal test QA:** CI analyzer, tests, formatting, and source audit are checked on every run. A debug-signed test APK is now the default for private device review. Still required: verify the actual APK artifact from the latest run, physical Android device testing, offline/accessibility checks, and regression feedback from the user. Persistent release signing and public release checks are deliberately deferred.
 
 CI test coverage is a regression gate, not proof of every gameplay path or external publisher integration.
 ## Release policy
 
-This pull request remains a draft. Do not merge it as a completed ANIO release until the redesigned source archive is integrated, the requested features are implemented, and the resulting APK/Web artifacts are tested.
+This pull request remains a draft. Do not treat this draft as a public release. Keep Android internal-test APKs separate from any future signed release. iOS and Web delivery remain outside this Android testing pass.
