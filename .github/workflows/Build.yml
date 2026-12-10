@@ -49,6 +49,8 @@ jobs:
           fi
           echo "Selected source: $ZIP"
           echo "source_zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "Validating source archive before extraction..."
+          unzip -tq "$ZIP"
           sha256sum "$ZIP" | tee source-archive.sha256
           mkdir -p src
           unzip -oq "$ZIP" -d src
@@ -150,35 +152,53 @@ jobs:
       - name: Verify Dart format
         run: dart format --output=none --set-exit-if-changed lib
 
-      - name: Build release APK (with one automatic repair retry)
+      - name: Build release APK (three diagnostic attempts)
         id: apk
-        continue-on-error: true
         run: |
-          if flutter build apk --release; then
-            echo "APK_STATUS=success" >> "$GITHUB_ENV"
-          else
-            echo "APK first attempt failed; running safe Dart repair..."
-            dart fix --apply
-            dart format lib
-            flutter analyze --no-pub
-            flutter build apk --release
-            echo "APK_STATUS=success" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+          APK_OK=false
+          for attempt in 1 2 3; do
+            echo "=== Android release build attempt $attempt of 3 ==="
+            set +e
+            flutter build apk --release 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then APK_OK=true; break; fi
+            echo "Android build failed on attempt $attempt (exit $result)."
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "Running full safe source repair and analyzer before retry..."
+              bash tool/auto_repair.sh
+            fi
+          done
+          if [[ "$APK_OK" != true ]]; then
+            echo "::error::Android release build failed after three diagnostic attempts."
+            exit 1
           fi
+          echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
-      - name: Build Web release (with one automatic repair retry)
+      - name: Build Web release (three diagnostic attempts)
         id: web
-        continue-on-error: true
         run: |
-          if flutter build web --release; then
-            echo "WEB_STATUS=success" >> "$GITHUB_ENV"
-          else
-            echo "Web first attempt failed; running safe Dart repair..."
-            dart fix --apply
-            dart format lib
-            flutter analyze --no-pub
-            flutter build web --release
-            echo "WEB_STATUS=success" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+          WEB_OK=false
+          for attempt in 1 2 3; do
+            echo "=== Web release build attempt $attempt of 3 ==="
+            set +e
+            flutter build web --release 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/web-build-$attempt.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then WEB_OK=true; break; fi
+            echo "Web build failed on attempt $attempt (exit $result)."
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "Running full safe source repair and analyzer before retry..."
+              bash tool/auto_repair.sh
+            fi
+          done
+          if [[ "$WEB_OK" != true ]]; then
+            echo "::error::Web release build failed after three diagnostic attempts."
+            exit 1
           fi
+          echo "WEB_STATUS=success" >> "$GITHUB_ENV"
 
       - name: Verify Android APK installability and platform builds
         if: always()
