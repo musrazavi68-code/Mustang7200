@@ -491,6 +491,16 @@ jobs:
           disable-animations: true
           script: |
             set -eu
+            mkdir -p "$RUNNER_TEMP"
+            # Always preserve device logs, including when install/launch exits early.
+            capture_anio_logs() {
+              status=$?
+              adb logcat -d -v threadtime > "$RUNNER_TEMP/anio-full-logcat.log" 2>&1 || true
+              adb logcat -d -s AndroidRuntime:E flutter:I ActivityTaskManager:E PackageManager:E > "$RUNNER_TEMP/anio-startup-diagnostics.log" 2>&1 || true
+              echo "ANIO emulator diagnostic capture finished (script exit: $status)."
+              return 0
+            }
+            trap capture_anio_logs EXIT
             APK=src/mustang720/build/app/outputs/flutter-apk/Anio.apk
             echo "=== Emulator device compatibility ==="
             adb shell getprop ro.build.version.sdk
@@ -518,6 +528,17 @@ jobs:
               exit 1
             fi
             echo "ANIO installed and remained running after launch (PID: $ANIO_PID)."
+
+      - name: Upload ANIO emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ANIO-emulator-diagnostics
+          path: |
+            ${{ runner.temp }}/anio-full-logcat.log
+            ${{ runner.temp }}/anio-startup-diagnostics.log
+          if-no-files-found: warn
+          retention-days: 7
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.apk.outcome == 'success' && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
