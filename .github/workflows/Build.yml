@@ -7,6 +7,10 @@ on:
   push:
     branches: [main, master, anio-redesign-phase-1]
 
+concurrency:
+  group: anio-build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
