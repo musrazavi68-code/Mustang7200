@@ -142,7 +142,7 @@ class NewsCategoryFrame extends StatelessWidget {
         border: Border.all(color: style.color, width: 1.25),
         boxShadow: [
           BoxShadow(
-            color: style.color.withOpacity(0.16),
+            color: (style.key == 'politics' ? Colors.white : style.color).withOpacity(0.16),
             blurRadius: 7,
             spreadRadius: 0.15,
           ),
