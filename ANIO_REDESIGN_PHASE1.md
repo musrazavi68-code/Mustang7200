@@ -31,18 +31,19 @@ RSS article ingestion, read/star states, offline archive, sorting/layout modes, 
 - Applies `.anio_overlay` security, weather, Ludo, and UI fixes before validation.
 - Records the selected source archive and its SHA-256 digest in the Actions summary.
 
-## Feature implementation still required
+## Android implementation status (validated in the current source overlay)
 
-The following requested features are not yet complete and must not be represented as released:
+The following core flows are present in the Android source and are covered in part by CI. They are not a claim of complete device QA:
 
-1. **Weather (partially implemented):** city lookup, current/hourly/daily forecast parsing, response-shape validation, and retry state exist. Still required: province/city browsing, explicit provider attribution, and clear separation of official station observations from model forecasts.
-2. **Two-player Ludo:** portrait-first responsive board, UNO-inspired visual theme, selectable stone/wood/glass/metal skins, local two-player mode, adaptive AI, turn rules, and full win/restart flows.
-3. **Virtual piano:** playable keys, multiple instrument themes, touch feedback, and audio lifecycle testing.
-4. **News source management:** add/edit/remove source URLs, source health checks, per-source article counts, and favorite sources.
-5. **Culture, art, jobs, and video:** dedicated category screens and source-specific parsing for the requested publishers.
-6. **Media reliability:** broken-image fallbacks, URL normalization, Persian text cleanup, and source-level diagnostics.
-7. **Release QA:** real Android device testing, browser testing at phone/tablet/desktop breakpoints, offline behavior, accessibility, and signed release configuration.
+1. **Weather — core implemented:** Iranian province/city selection, current conditions, hourly and seven-day model forecast, explicit Open-Meteo attribution, disclaimer that these are not official IRIMO station observations, malformed-response validation, stale-request protection, and retry UI. Remaining: broader provider comparison and live-device verification.
+2. **Two-player Ludo — core implemented:** portrait-first board, local human-vs-human and adaptive robot modes, four selectable board skins (stone/wood/glass/metal), legal moves, safe squares, captures, exact finish, six/extra-turn rules, win and restart flows. Remaining: extended gameplay simulation and device-size/accessibility QA.
+3. **Virtual piano — core implemented:** playable two-octave keys, selectable instrument palettes, haptic feedback, generated local audio, and protection against overlapping playback/disposal races. Remaining: real-device audio latency and lifecycle testing.
+4. **News source management — core implemented:** add/edit/remove RSS/Atom sources, URL validation, duplicate prevention, and per-source success/error health indicators. Remaining: per-source article counts and favorite/pinning workflow.
+5. **Culture, art, jobs, and video:** dedicated discovery portals and source links are present. Remaining: deeper source-specific ingestion/parsing and verification of publisher availability.
+6. **Media reliability:** URL validation, image fallbacks, Persian/Arabic text normalization, and source diagnostics are present in the source overlay. Remaining: broader fixture coverage across real publisher feeds and offline scenarios.
+7. **Release QA:** CI analyzer, tests, formatting, and source audit pass. Still required: persistent release signing secrets, signed APK build/install verification, physical Android device testing, offline/accessibility checks, and final release review.
 
+CI test coverage is a regression gate, not proof of every gameplay path or external publisher integration.
 ## Release policy
 
 This pull request remains a draft. Do not merge it as a completed ANIO release until the redesigned source archive is integrated, the requested features are implemented, and the resulting APK/Web artifacts are tested.
