@@ -341,7 +341,7 @@ jobs:
           test -f android/key.properties
           echo "- APK signing: persistent ANIO upload key (release)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build release APK (three diagnostic attempts)
+      - name: Build Android test/release APK (three diagnostic attempts)
         id: apk
         if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
         run: |
