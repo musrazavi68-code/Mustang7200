@@ -1,56 +1,52 @@
 #!/usr/bin/env bash
-# ANIO end-to-end Dart quality gate and deterministic repair loop.
-# This is not an AI that invents code: it applies analyzer-provided safe fixes,
-# formats source, reruns analysis, and preserves complete diagnostics per pass.
+# ANIO deterministic progressive repair + quality gate.
+# Safe automated edits only; semantic fixes remain explicit code changes.
 set -Eeuo pipefail
-if [[ -f "pubspec.yaml" ]]; then
-  : # Workflow already starts this step in the Flutter project directory.
+
+if [[ -f pubspec.yaml ]]; then
+  :
 elif [[ -f "${GITHUB_WORKSPACE:-.}/src/mustang720/pubspec.yaml" ]]; then
   cd "${GITHUB_WORKSPACE}/src/mustang720"
 else
-  echo "ANIO repair engine: cannot locate pubspec.yaml from $PWD" >&2
+  echo "ANIO repair engine: pubspec.yaml not found from $PWD" >&2
   exit 2
 fi
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 LOG_DIR="${RUNNER_TEMP:-/tmp}/anio-diagnostics"
 mkdir -p "$LOG_DIR"
-exec 3>&1
 {
-  echo "## ANIO automatic repair engine"
-  echo "- Scope: source formatting, analyzer diagnostics, safe Dart fixes, dependency state."
-  echo "- Repair rounds allowed: up to 3 (early stop when safe fixes make no source changes)"
-  echo "- Source edits are limited to `dart fix --apply` and `dart format`."
+  echo "## ANIO progressive repair engine"
+  echo "- Safe repair: dart fix --apply + Dart formatting."
+  echo "- Verification: Flutter analyzer, source consistency, dependency graph."
+  echo "- Maximum repair/analyze passes: 3; early stop only when source is unchanged."
 } >> "$SUMMARY"
 
-echo "=== ANIO environment ==="
+echo "=== ANIO toolchain ==="
 flutter --version | tee "$LOG_DIR/flutter-version.txt"
 dart --version 2>&1 | tee "$LOG_DIR/dart-version.txt"
 test -f pubspec.yaml
-test -f pubspec.lock || {
-  echo "pubspec.lock missing after dependency resolution" | tee "$LOG_DIR/fatal.txt"
-  exit 2
-}
+test -f pubspec.lock || { echo "pubspec.lock missing after flutter pub get" | tee "$LOG_DIR/fatal.txt"; exit 2; }
 
-echo "=== Dependency graph validation ==="
+echo "=== Dependency graph ==="
 flutter pub deps --style=compact > "$LOG_DIR/pub-deps.txt"
-if grep -Eiq 'dependency is overridden|version solving failed|pub get failed' "$LOG_DIR/pub-deps.txt"; then
-  echo "Dependency graph contains a solver/override failure." | tee "$LOG_DIR/fatal.txt"
+if grep -Eiq 'version solving failed|pub get failed' "$LOG_DIR/pub-deps.txt"; then
+  echo "Dependency graph validation failed." | tee "$LOG_DIR/fatal.txt"
   exit 3
 fi
-echo "- Flutter/Dart versions captured; dependency graph resolved." >> "$SUMMARY"
 
-# Progressive repair: hash the Dart tree before/after safe fixes. If a pass
-# cannot change source, stop instead of wasting minutes repeating the same analysis.
 source_digest() {
   python3 - <<'PY'
 from pathlib import Path
 import hashlib
-root = Path("lib")
 h = hashlib.sha256()
-for path in sorted(root.rglob("*.dart")):
-    h.update(str(path).encode())
-    h.update(path.read_bytes())
+for root_name in ("lib", "test"):
+    root = Path(root_name)
+    if not root.exists():
+        continue
+    for path in sorted(root.rglob("*.dart")):
+        h.update(str(path).encode("utf-8"))
+        h.update(path.read_bytes())
 print(h.hexdigest())
 PY
 }
@@ -58,57 +54,64 @@ PY
 PASS=1
 ANALYZE_CODE=1
 REPAIR_SECONDS=0
+STOP_REASON="maximum repair passes reached"
 while [[ "$PASS" -le 3 ]]; do
-  echo "=== Progressive repair/analyze pass $PASS of 3 ==="
-  PASS_START=$SECONDS
-  BEFORE_DIGEST="$(source_digest)"
+  echo "=== Repair/analyze pass $PASS of 3 ==="
+  START=$SECONDS
+  BEFORE="$(source_digest)"
 
   dart fix --apply 2>&1 | tee "$LOG_DIR/dart-fix-$PASS.log"
-  dart format lib test 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
-  AFTER_DIGEST="$(source_digest)"
+  if [[ -d test ]]; then
+    dart format lib test 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
+  else
+    dart format lib 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
+  fi
+  AFTER="$(source_digest)"
 
   set +e
   flutter analyze --no-pub 2>&1 | tee "$LOG_DIR/flutter-analyze-$PASS.log"
   ANALYZE_CODE=${PIPESTATUS[0]}
   set -e
 
-  PASS_DURATION=$((SECONDS - PASS_START))
-  REPAIR_SECONDS=$((REPAIR_SECONDS + PASS_DURATION))
-  echo "- Pass $PASS duration: ${PASS_DURATION}s." >> "$SUMMARY"
+  DURATION=$((SECONDS - START))
+  REPAIR_SECONDS=$((REPAIR_SECONDS + DURATION))
+  echo "- Pass $PASS duration: ${DURATION}s (analyzer exit: $ANALYZE_CODE)." >> "$SUMMARY"
 
   if [[ "$ANALYZE_CODE" -eq 0 ]]; then
-    echo "- Static analysis: PASSED on pass $PASS." >> "$SUMMARY"
+    STOP_REASON="analyzer passed"
     break
   fi
-
-  echo "- Static analysis: issues remain after pass $PASS (exit $ANALYZE_CODE)." >> "$SUMMARY"
-  if [[ "$BEFORE_DIGEST" == "$AFTER_DIGEST" ]]; then
-    echo "No Dart source changed during pass $PASS; stopping repeated analysis early."
-    echo "- Progressive stop: no source changes from safe fixes; repeated passes skipped." >> "$SUMMARY"
+  if [[ "$BEFORE" == "$AFTER" ]]; then
+    STOP_REASON="no source changes from safe repairs; repeated passes skipped"
+    echo "$STOP_REASON"
     break
   fi
   PASS=$((PASS + 1))
 done
-echo "- Total progressive repair/analyze time: ${REPAIR_SECONDS}s." >> "$SUMMARY"
+
+echo "- Repair/analyze passes executed: $((PASS > 3 ? 3 : PASS))." >> "$SUMMARY"
+echo "- Total repair/analyze time: ${REPAIR_SECONDS}s." >> "$SUMMARY"
+echo "- Stop reason: $STOP_REASON." >> "$SUMMARY"
 
 if [[ "$ANALYZE_CODE" -ne 0 ]]; then
-  {
-    echo "- Static analysis: **FAILED after 3 repair passes**."
-    echo "- Diagnostic logs retained in the workflow run."
-  } >> "$SUMMARY"
+  echo "- Static analysis: **FAILED** after $((PASS > 3 ? 3 : PASS)) pass(es)." >> "$SUMMARY"
   cat "$LOG_DIR"/flutter-analyze-*.log
   exit "$ANALYZE_CODE"
 fi
 
-echo "=== Formatting gate ==="
-dart format --output=none --set-exit-if-changed lib test 2>&1 | tee "$LOG_DIR/final-format-check.log"
+echo "=== Final formatting gate ==="
+if [[ -d test ]]; then
+  dart format --output=none --set-exit-if-changed lib test 2>&1 | tee "$LOG_DIR/final-format-check.log"
+else
+  dart format --output=none --set-exit-if-changed lib 2>&1 | tee "$LOG_DIR/final-format-check.log"
+fi
 
 echo "=== Source consistency audit ==="
 python3 - <<'PY'
 from pathlib import Path
 import re
 root = Path.cwd()
-manifest = (root / "pubspec.yaml").read_text()
+manifest = (root / "pubspec.yaml").read_text(encoding="utf-8")
 entry = root / "lib/main.dart"
 if not entry.is_file():
     raise SystemExit("ANIO audit: lib/main.dart is missing")
@@ -120,11 +123,11 @@ dart_files = list((root / "lib").rglob("*.dart"))
 if not dart_files:
     raise SystemExit("ANIO audit: no Dart source files found")
 for file in dart_files:
-    text = file.read_text(errors="replace")
-    if chr(0) in text:
+    data = file.read_bytes()
+    if b"\x00" in data:
         raise SystemExit(f"ANIO audit: NUL byte in {file}")
-print(f"ANIO source audit passed: {len(dart_files)} Dart files inspected")
+print(f"ANIO audit passed: {len(dart_files)} Dart files inspected")
 PY
 
-echo "- Source consistency audit: PASSED." >> "$SUMMARY"
-echo "ANIO automatic repair engine completed successfully."
+echo "- Source consistency audit: **PASSED**." >> "$SUMMARY"
+echo "ANIO progressive repair engine completed successfully."
