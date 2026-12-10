@@ -472,9 +472,6 @@ jobs:
             echo "- SHA-256:"
             cat Anio.apk.sha256
           } >> "$GITHUB_STEP_SUMMARY"
-          cp "$OUT/Anio-arm64.apk" "$OUT/Anio.apk"
-          echo "ARM64 device APK selected as Anio.apk after x86_64 emulator validation."
-          sha256sum "$OUT/Anio.apk" > Anio.apk.sha256
           APK_OK=true
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
@@ -491,6 +488,19 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: bash .github/scripts/anio-emulator-smoke-test.sh
+
+      - name: Select ARM64 APK as device download
+        if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
+        run: |
+          OUT=build/app/outputs/flutter-apk
+          test -s "$OUT/Anio-arm64.apk"
+          cp "$OUT/Anio-arm64.apk" "$OUT/Anio.apk"
+          BT="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          "$BT/zipalign" -c -v 4 "$OUT/Anio.apk"
+          "$BT/apksigner" verify --verbose "$OUT/Anio.apk"
+          "$BT/aapt" dump badging "$OUT/Anio.apk" | grep -q "native-code: 'arm64-v8a'"
+          sha256sum "$OUT/Anio.apk" | tee Anio.apk.sha256
+          echo "Device artifact Anio.apk is the verified ARM64 package." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload ANIO emulator diagnostics
         if: always()
