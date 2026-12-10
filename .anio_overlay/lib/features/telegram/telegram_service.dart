@@ -111,49 +111,53 @@ class TelegramService extends ChangeNotifier {
     if (refreshing || channels.isEmpty) return;
     refreshing = true;
     notifyListeners();
-    final collected = <TelegramMessage>[];
-    for (final channel in channels) {
-      try {
-        final uri = Uri.https('t.me', '/s/$channel');
-        final response = await _client.get(uri, headers: const {
-          'User-Agent': 'Mozilla/5.0 (compatible; ANIO/1.0)',
-          'Accept': 'text/html,application/xhtml+xml',
-        }).timeout(const Duration(seconds: 15));
-        if (response.statusCode != 200) continue;
-        final document = html.parse(utf8.decode(response.bodyBytes));
-        for (final node in document.querySelectorAll('.tgme_widget_message_wrap')) {
-          final text = node.querySelector('.tgme_widget_message_text')?.text.trim() ?? '';
-          final dateNode = node.querySelector('time');
-          final time = DateTime.tryParse(dateNode?.attributes['datetime'] ?? '') ??
-              DateTime.now();
-          final href = node.querySelector('a.tgme_widget_message_date')?.attributes['href'];
-          final imageNode = node.querySelector('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb');
-          final style = imageNode?.attributes['style'] ?? '';
-          final imageMatch = RegExp(r'''url\(['"]?(.*?)['"]?\)''').firstMatch(style);
-          final image = imageMatch?.group(1);
-          if (text.isEmpty && image == null) continue;
-          collected.add(TelegramMessage(
-            channel: channel,
-            id: href != null && href.startsWith('http') ? href : 'https://t.me/$channel',
-            text: text,
-            image: image,
-            time: time,
-          ));
+    try {
+      final collected = <TelegramMessage>[];
+      for (final channel in channels) {
+        try {
+          final uri = Uri.https('t.me', '/s/$channel');
+          final response = await _client.get(uri, headers: const {
+            'User-Agent': 'Mozilla/5.0 (compatible; ANIO/1.0)',
+            'Accept': 'text/html,application/xhtml+xml',
+          }).timeout(const Duration(seconds: 15));
+          if (response.statusCode != 200) continue;
+          final document = html.parse(utf8.decode(response.bodyBytes));
+          for (final node in document.querySelectorAll('.tgme_widget_message_wrap')) {
+            final text = node.querySelector('.tgme_widget_message_text')?.text.trim() ?? '';
+            final dateNode = node.querySelector('time');
+            final time = DateTime.tryParse(dateNode?.attributes['datetime'] ?? '') ??
+                DateTime.now();
+            final href = node.querySelector('a.tgme_widget_message_date')?.attributes['href'];
+            final imageNode = node.querySelector('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb');
+            final style = imageNode?.attributes['style'] ?? '';
+            final imageMatch = RegExp(r'''url\(['"]?(.*?)['"]?\)''').firstMatch(style);
+            final image = imageMatch?.group(1);
+            if (text.isEmpty && image == null) continue;
+            collected.add(TelegramMessage(
+              channel: channel,
+              id: href != null && href.startsWith('http') ? href : 'https://t.me/$channel',
+              text: text,
+              image: image,
+              time: time,
+            ));
+          }
+        } catch (_) {
+          // Keep cached messages when a public channel is temporarily unavailable.
         }
-      } catch (_) {
-        // Keep cached messages when a public channel is temporarily unavailable.
       }
+      final merged = <String, TelegramMessage>{};
+      for (final item in [...messages, ...collected]) {
+        merged[item.id] = item;
+      }
+      messages = merged.values.toList()
+        ..sort((a, b) => b.time.compareTo(a.time));
+      if (messages.length > 300) messages = messages.take(300).toList();
+      await _save();
+    } finally {
+      // Always release the refresh state and repaint, even if persistence fails.
+      refreshing = false;
+      notifyListeners();
     }
-    final merged = <String, TelegramMessage>{};
-    for (final item in [...messages, ...collected]) {
-      merged[item.id] = item;
-    }
-    messages = merged.values.toList()
-      ..sort((a, b) => b.time.compareTo(a.time));
-    if (messages.length > 300) messages = messages.take(300).toList();
-    refreshing = false;
-    await _save();
-    notifyListeners();
   }
 
   Future<void> _save() async {
