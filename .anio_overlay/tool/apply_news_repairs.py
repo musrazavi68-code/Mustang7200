@@ -353,6 +353,76 @@ elif "newsService.recordInterest(widget.article)" not in article:
     raise SystemExit("ANIO repair: article open callback pattern not found")
 article_page.write_text(article)
 
+# Fetch the full Persian Varzesh3 story when its public article endpoint is available.
+article = article_page.read_text()
+if "import '../sports/sports_data_service.dart';" not in article:
+    article = article.replace(
+        "import 'news_service.dart';",
+        "import 'news_service.dart';\\nimport '../sports/sports_data_service.dart';",
+        1,
+    )
+if "final SportsDataService _sports" not in article:
+    article = article.replace(
+        "class _ArticlePageState extends State<ArticlePage> {",
+        """class _ArticlePageState extends State<ArticlePage> {
+  final SportsDataService _sports = SportsDataService();
+  String? _varzesh3Body;
+  bool _loadingVarzesh3Body = false;
+  String? _varzesh3Error;""",
+        1,
+    )
+    article = article.replace(
+        "    WidgetsBinding.instance.addPostFrameCallback((_) {\\n      newsService.recordInterest(widget.article);\\n    });",
+        "    WidgetsBinding.instance.addPostFrameCallback((_) {\\n      newsService.recordInterest(widget.article);\\n    });\\n    _loadVarzesh3Body();",
+        1,
+    )
+    build_marker = "  @override\\n  Widget build(BuildContext context) {"
+    remote_method = r'''
+  Future<void> _loadVarzesh3Body() async {
+    final article = widget.article;
+    if (article.feedId != 'varzesh3') return;
+    final match = RegExp(r'/news/(\\d+)').firstMatch(article.link);
+    if (match == null) return;
+    setState(() => _loadingVarzesh3Body = true);
+    try {
+      final body = await _sports.loadArticleText(int.parse(match.group(1)!));
+      if (mounted && body != null && body.trim().isNotEmpty) {
+        setState(() => _varzesh3Body = body);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _varzesh3Error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loadingVarzesh3Body = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sports.dispose();
+    super.dispose();
+  }
+
+'''
+    if build_marker not in article:
+        raise SystemExit("ANIO repair: article build method marker not found")
+    article = article.replace(build_marker, remote_method + build_marker, 1)
+    article = article.replace(
+        ".allMatches(a.content)",
+        ".allMatches(_varzesh3Body ?? a.content)",
+        1,
+    )
+    article = article.replace(
+        "final body = stripHtml(a.content);",
+        "final body = stripHtml(_varzesh3Body ?? a.content);",
+        1,
+    )
+    article = article.replace(
+        "          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
+        "          if (_loadingVarzesh3Body) const LinearProgressIndicator(),\\n          if (_varzesh3Error != null && _varzesh3Body == null) const Text('دریافت متن کامل از ورزش سه ممکن نشد؛ متن RSS نمایش داده می‌شود.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),\\n          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
+        1,
+    )
+article_page.write_text(article)
+
 # Fail the build if any expected repair was silently skipped.
 checks = {
     "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
