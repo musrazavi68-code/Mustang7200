@@ -58,6 +58,7 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
  Widget _articleCard(Article a)=>InkWell(onTap:()=>widget.onArticleTap(a),borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
   child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
    ArticleImage(imageUrl:a.image,articleUrl:a.link),
+   if(a.mediaUrl!=null)const Center(child:Icon(Icons.play_circle_fill_rounded,size:56,color:Colors.white)),
    const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x11000000),Color(0xEE061326)]))),
    Positioned(top:8,right:8,child:_tag('${a.feedTitle} • تازه')),
    Positioned(left:9,right:9,bottom:9,child:Text(a.title,maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:12,height:1.4))),
