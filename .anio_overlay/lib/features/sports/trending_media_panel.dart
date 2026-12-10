@@ -58,7 +58,7 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
     if(item.views!=null)Text('بازدید: ${item.views}',style:const TextStyle(color:Color(0xFFBDE8FF),fontSize:10)),
    ])),
   ]))));
- Widget _articleCard(Article a)=>InkWell(onTap:()=>widget.onArticleTap(a),borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
+ Widget _articleCard(Article a)=>InkWell(onTap:()async{if(a.mediaUrl!=null){await newsService.recordCategoryInterest(a.category);await _openUrl(a.link);}else{widget.onArticleTap(a);}},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
   child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
    ArticleImage(imageUrl:a.image,articleUrl:a.link),
    if(a.mediaUrl!=null)const Center(child:Icon(Icons.play_circle_fill_rounded,size:56,color:Colors.white)),
