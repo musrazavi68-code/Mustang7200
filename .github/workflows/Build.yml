@@ -194,23 +194,55 @@ jobs:
           chmod +x tool/auto_repair.sh
           bash tool/auto_repair.sh
 
-      - name: Run tests with automatic repair retry
+      - name: Run tests with diagnosis and safe-repair retry
         run: |
           if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
-            TEST_OK=false
-            for attempt in 1 2; do
-              echo "=== Flutter test attempt $attempt of 2 ==="
-              set +e
-              flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-$attempt.log"
-              result=${PIPESTATUS[0]}
-              set -e
-              if [[ "$result" -eq 0 ]]; then TEST_OK=true; break; fi
-              if [[ "$attempt" -eq 1 ]]; then
-                echo "Tests failed; running progressive repair before one retry."
-                bash tool/auto_repair.sh
-              fi
-            done
-            [[ "$TEST_OK" == true ]] || { echo "::error::Flutter tests failed after repair retry."; exit 1; }
+            mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+            set +e
+            flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-1.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then
+              echo "Flutter tests passed on the first attempt."
+              exit 0
+            fi
+
+            python3 tool/diagnose_flutter_failures.py "$RUNNER_TEMP/anio-diagnostics/flutter-test-1.log" --label "First Flutter test failure"
+            source_digest() {
+              python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          digest = hashlib.sha256()
+          for root_name in ("lib", "test"):
+              root = Path(root_name)
+              if root.exists():
+                  for path in sorted(root.rglob("*.dart")):
+                      digest.update(str(path).encode("utf-8"))
+                      digest.update(path.read_bytes())
+          print(digest.hexdigest())
+          PY
+            }
+            BEFORE_REPAIR="$(source_digest)"
+            echo "Tests failed; running safe Dart fixes, formatting, and static analysis."
+            bash tool/auto_repair.sh
+            AFTER_REPAIR="$(source_digest)"
+
+            if [[ "$BEFORE_REPAIR" == "$AFTER_REPAIR" ]]; then
+              echo "::error::No safe source correction was produced. Skipping a futile identical test retry; review the failure diagnosis above."
+              exit 1
+            fi
+
+            echo "Safe source changes detected; running the single permitted verification retry."
+            set +e
+            flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-2.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -ne 0 ]]; then
+              python3 tool/diagnose_flutter_failures.py "$RUNNER_TEMP/anio-diagnostics/flutter-test-2.log" --label "Final Flutter test failure"
+              echo "::error::Flutter tests still fail after safe repair. No semantic test expectations were rewritten automatically."
+              exit "$result"
+            fi
+            echo "Flutter tests passed after safe repair."
           else
             echo "::error::ANIO test suite or flutter_test dependency is missing."
             exit 1
