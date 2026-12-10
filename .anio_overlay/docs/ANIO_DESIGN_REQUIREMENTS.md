@@ -33,5 +33,5 @@ Treat the newly supplied hand sketch (2026-12-10) as the primary visual referenc
 - Sports: phosphor/lime green; technology: turquoise; culture and arts: purple; politics: black with a subtle contrast halo; social: yellow; employment: white.
 - Additional categories: economy amber, health coral, science indigo, entertainment pink, environment leaf green, international slate blue, and general news luminous blue.
 - Resolve category from the source/feed category first. If it is missing or generic, score title and body keywords; ties or low-confidence classifications fall back to general news rather than forcing a wrong category.
-- Use the same resolver for category filters, search previews, cards, and article details; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
+- Use the same resolver anywhere a category frame is rendered, including list cards and assistant search previews; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
 - Add unit tests for category precedence, Persian/Arabic character normalization, keyword fallback, and unknown-category behavior.
