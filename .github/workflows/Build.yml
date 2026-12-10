@@ -101,6 +101,36 @@ jobs:
           M=android/app/src/main/AndroidManifest.xml
           grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
 
+      - name: Set ANIO version and preserve minimal install permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          pubspec = Path("pubspec.yaml")
+          text = pubspec.read_text()
+          text, count = re.subn(r"(?m)^version:\s*[^\n]+$", "version: 0.2.0+2", text, count=1)
+          if count != 1:
+              raise SystemExit("Could not set ANIO version to 0.2.0+2")
+          pubspec.write_text(text)
+          gradle = Path("android/app/build.gradle.kts")
+          if not gradle.exists():
+              raise SystemExit("Expected Android Kotlin Gradle file is missing")
+          text = gradle.read_text()
+          if "versionCode = flutter.versionCode" in text:
+              text = text.replace("versionCode = flutter.versionCode", "versionCode = 2", 1)
+          elif not re.search(r"versionCode\s*=\s*2", text):
+              text, count = re.subn(r"(defaultConfig\s*\{)", r"\1\n        versionCode = 2", text, count=1)
+              if count != 1: raise SystemExit("Could not set Android versionCode")
+          if "versionName = flutter.versionName" in text:
+              text = text.replace("versionName = flutter.versionName", 'versionName = "0.2.0"', 1)
+          elif not re.search(r'versionName\s*=\s*"0\.2\.0"', text):
+              text, count = re.subn(r"(defaultConfig\s*\{)", r'\1\n        versionName = "0.2.0"', text, count=1)
+              if count != 1: raise SystemExit("Could not set Android versionName")
+          gradle.write_text(text)
+          print("ANIO version: 0.2.0 (versionCode 2)")
+          PY
+          echo "ANIO version: 0.2.0 (versionCode 2)" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set ANIO application identity
         run: |
           python3 - <<'PY'
@@ -221,6 +251,15 @@ jobs:
             "$ZIPALIGN" -c -v 4 "$APK"
             "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
             "$AAPT" dump badging "$APK" | tee apk-badging.txt
+            "$AAPT" dump permissions "$APK" | tee apk-permissions.txt
+            grep -q "package: name='com.anio.app' versionCode='2' versionName='0.2.0'" apk-badging.txt
+            grep -q "sdkVersion:'24'" apk-badging.txt
+            grep -q "targetSdkVersion:'36'" apk-badging.txt
+            grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt
+            if grep "uses-permission:" apk-permissions.txt | grep -Ev "android.permission.INTERNET|com.anio.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"; then
+              echo "::error::Unexpected Android install permission found; compare with the proven legacy permission baseline."
+              exit 1
+            fi
             grep -q "package: name='com.anio.app'" apk-badging.txt
             grep -Fq "application-label:'ANIO'" apk-badging.txt
             if grep -Eiq "application-label[^[:cntrl:]]*Mustang|package: name='com\\.mustang" apk-badging.txt; then
@@ -236,6 +275,9 @@ jobs:
               echo "- ZIP alignment: verified"
               echo "- Package ID: com.anio.app"
               echo "- App label: ANIO"
+              echo "- Version: 0.2.0 (versionCode 2)"
+              echo "- Install permissions: INTERNET only (plus AndroidX signature-scoped receiver permission)"
+              echo "- Minimum/target SDK: 24 / 36"
               echo "- ARM64 and ARMv7 native libraries: present"
               echo "- APK size: $(du -h "$APK" | cut -f1)"
               echo "- SHA-256: $(cut -d ' ' -f1 ANIO.apk.sha256)"
