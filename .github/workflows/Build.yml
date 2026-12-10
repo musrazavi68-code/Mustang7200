@@ -156,6 +156,60 @@ jobs:
           grep -q 'applicationId = "com.anio.app"' android/app/build.gradle.kts || grep -q 'applicationId "com.anio.app"' android/app/build.gradle
           echo "Android package ID: com.anio.app (separate from legacy Mustang720 package)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Set ANIO Android display name
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]*"', 'android:label="ANIO"', s, count=1)
+          if count == 0:
+              s, count = re.subn(r'<application\b', '<application android:label="ANIO"', s, count=1)
+          if count != 1:
+              raise SystemExit("Could not set the Android app label to ANIO")
+          p.write_text(s)
+          if 'android:label="ANIO"' not in s:
+              raise SystemExit("ANIO display label verification failed")
+          PY
+          echo "Android launcher/app display name: ANIO" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resolve Flutter dependencies
+        run: |
+          echo "ANIO image and media repair revision: 2"
+          flutter pub get
+
+      - name: Automatic Dart repair and static analysis
+        run: |
+          chmod +x tool/auto_repair.sh
+          bash tool/auto_repair.sh
+
+      - name: Run tests with automatic repair retry
+        run: |
+          if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
+            TEST_OK=false
+            for attempt in 1 2; do
+              echo "=== Flutter test attempt $attempt of 2 ==="
+              set +e
+              flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-$attempt.log"
+              result=${PIPESTATUS[0]}
+              set -e
+              if [[ "$result" -eq 0 ]]; then TEST_OK=true; break; fi
+              if [[ "$attempt" -eq 1 ]]; then
+                echo "Tests failed; running progressive repair before one retry."
+                bash tool/auto_repair.sh
+              fi
+            done
+            [[ "$TEST_OK" == true ]] || { echo "::error::Flutter tests failed after repair retry."; exit 1; }
+          else
+            echo "::error::ANIO test suite or flutter_test dependency is missing."
+            exit 1
+          fi
+
+      - name: Verify Dart format
+        run: dart format --output=none --set-exit-if-changed lib
+
       - name: Configure persistent ANIO release signing (GitHub Secrets)
         env:
           ANIO_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANIO_UPLOAD_KEYSTORE_BASE64 }}
@@ -239,60 +293,6 @@ jobs:
           PY
           test -f android/key.properties
           echo "- APK signing: persistent ANIO upload key (mandatory)" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Set ANIO Android display name
-        run: |
-          M=android/app/src/main/AndroidManifest.xml
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-          s, count = re.subn(r'android:label="[^"]*"', 'android:label="ANIO"', s, count=1)
-          if count == 0:
-              s, count = re.subn(r'<application\b', '<application android:label="ANIO"', s, count=1)
-          if count != 1:
-              raise SystemExit("Could not set the Android app label to ANIO")
-          p.write_text(s)
-          if 'android:label="ANIO"' not in s:
-              raise SystemExit("ANIO display label verification failed")
-          PY
-          echo "Android launcher/app display name: ANIO" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Resolve Flutter dependencies
-        run: |
-          echo "ANIO image and media repair revision: 2"
-          flutter pub get
-
-      - name: Automatic Dart repair and static analysis
-        run: |
-          chmod +x tool/auto_repair.sh
-          bash tool/auto_repair.sh
-
-      - name: Run tests with automatic repair retry
-        run: |
-          if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
-            TEST_OK=false
-            for attempt in 1 2; do
-              echo "=== Flutter test attempt $attempt of 2 ==="
-              set +e
-              flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-$attempt.log"
-              result=${PIPESTATUS[0]}
-              set -e
-              if [[ "$result" -eq 0 ]]; then TEST_OK=true; break; fi
-              if [[ "$attempt" -eq 1 ]]; then
-                echo "Tests failed; running progressive repair before one retry."
-                bash tool/auto_repair.sh
-              fi
-            done
-            [[ "$TEST_OK" == true ]] || { echo "::error::Flutter tests failed after repair retry."; exit 1; }
-          else
-            echo "::error::ANIO test suite or flutter_test dependency is missing."
-            exit 1
-          fi
-
-      - name: Verify Dart format
-        run: dart format --output=none --set-exit-if-changed lib
 
       - name: Build release APK (three diagnostic attempts)
         id: apk
