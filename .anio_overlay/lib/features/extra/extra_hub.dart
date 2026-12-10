@@ -5,6 +5,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
+import '../news/article_page.dart';
 import '../news/news_models.dart';
 import '../news/news_service.dart';
 
@@ -274,12 +275,165 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
 }
 
-class PortalPage extends StatelessWidget {
-  final String kind; const PortalPage({super.key,required this.kind});
-  String get title=>kind=='art'?'فرهنگ و هنر':kind=='jobs'?'استخدام':'ویدئو و فناوری';
-  List<(String,String,String)> get links=>kind=='art'?[('ایران کارتون','مسابقه و آثار کارتونی','https://www.irancartoon.com/ir/contests'),('روز‌رنگ','هنرهای تجسمی','https://roozrang.ir/category/news'),('آرتی‌مگ','اخبار فرهنگ و هنر','https://artymag.ir/news/provinces')]:kind=='jobs'?[('ایران استخدام','آگهی و آزمون استخدامی','https://iranestekhdam.ir/')]:[('زومیت','فناوری و ویدئو','https://www.zoomit.ir/'),('زومجی','بازی و سرگرمی','https://www.zoomg.ir/'),('فارنِت','فناوری و راهنما','https://farnet.io/'),('گجت‌نیوز','خبر و ویدئو','https://gadgetnews.net/'),('TED Talks فارسی','ویدئوهای آموزشی','https://tedtalks-fa.ir/')];
-  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title)),body:ListView(padding:const EdgeInsets.all(16),children:[
-    for(final l in links)Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.open_in_new)),title:Text(l.$1,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(l.$2),trailing:const Icon(Icons.chevron_left),onTap:()=>launchUrl(Uri.parse(l.$3),mode:LaunchMode.externalApplication))),
-    const Text('این نسخه درگاه‌های مستقیم را باز می‌کند؛ دریافت خودکار ویدئو و محتوا به API یا RSS معتبر هر سایت نیاز دارد.',style:TextStyle(color:Colors.grey,fontSize:11)),
-  ]));
+class PortalPage extends StatefulWidget {
+  final String kind;
+  const PortalPage({super.key, required this.kind});
+
+  @override
+  State<PortalPage> createState() => _PortalPageState();
+}
+
+class _PortalPageState extends State<PortalPage> {
+  bool refreshing = false;
+
+  String get title => widget.kind == 'art'
+      ? 'فرهنگ و هنر'
+      : widget.kind == 'jobs'
+          ? 'استخدام'
+          : 'ویدئو و فناوری';
+
+  List<(String, String, String, IconData)> get links {
+    if (widget.kind == 'art') {
+      return [
+        ('ایران کارتون', 'مسابقه‌ها و آثار کارتونی', 'https://www.irancartoon.com/ir/contests', Icons.brush_rounded),
+        ('روز‌رنگ', 'اخبار و آثار هنرهای تجسمی', 'https://roozrang.ir/category/news', Icons.palette_rounded),
+        ('آرتی‌مگ', 'فرهنگ و هنر استان‌ها', 'https://artymag.ir/news/provinces', Icons.museum_rounded),
+        ('فارس؛ ویترین', 'گزارش‌ها و محتوای منتخب', 'https://farsnews.ir/showcase', Icons.auto_awesome_rounded),
+      ];
+    }
+    if (widget.kind == 'jobs') {
+      return [
+        ('ایران استخدام', 'آگهی‌ها، اخبار و آزمون‌های استخدامی', 'https://iranestekhdam.ir/', Icons.work_outline_rounded),
+      ];
+    }
+    return [
+      ('زومیت', 'فناوری، بررسی و ویدئو', 'https://www.zoomit.ir/', Icons.devices_rounded),
+      ('زومجی', 'بازی، سینما و سرگرمی', 'https://www.zoomg.ir/', Icons.sports_esports_rounded),
+      ('فارنِت', 'فناوری و آموزش', 'https://farnet.io/', Icons.tips_and_updates_rounded),
+      ('زوم‌تک', 'گجت و فناوری', 'https://zoomtech.org/', Icons.phone_android_rounded),
+      ('گجت‌نیوز', 'اخبار و ویدئوهای فناوری', 'https://gadgetnews.net/', Icons.smart_display_rounded),
+      ('تد تاکس فارسی', 'ویدئوهای آموزشی و الهام‌بخش', 'https://tedtalks-fa.ir/', Icons.play_circle_outline_rounded),
+    ];
+  }
+
+  bool _matches(dynamic article) {
+    final category = (article.category as String).toLowerCase();
+    final feed = (article.feedId as String).toLowerCase();
+    if (widget.kind == 'art') {
+      return category.contains('هنر') || feed.contains('roozrang') ||
+          feed.contains('artymag') || feed.contains('irancartoon');
+    }
+    if (widget.kind == 'jobs') {
+      return category.contains('استخدام') || feed.contains('iranestekhdam');
+    }
+    return category.contains('فناوری') || category.contains('آموزشی') ||
+        feed.contains('zoom') || feed.contains('farnet') ||
+        feed.contains('gadget') || feed.contains('ted');
+  }
+
+  Future<void> _refresh() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+    try {
+      await newsService.refresh();
+    } finally {
+      if (mounted) setState(() => refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ListenableBuilder(
+          listenable: newsService,
+          builder: (context, _) {
+            final articles = newsService.sorted(newsService.articles.where(_matches).toList());
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: navy,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.auto_awesome_rounded, color: Colors.lightBlueAccent, size: 30),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'درگاه‌های منتخب $title و خبرهای دریافت‌شده از منابع فعال',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final item in links)
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(child: Icon(item.$4)),
+                      title: Text(item.$1, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(item.$2),
+                      trailing: const Icon(Icons.open_in_new_rounded),
+                      onTap: () => launchUrl(
+                        Uri.parse(item.$3),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('آخرین مطالب دریافت‌شده', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+                    ),
+                    TextButton.icon(
+                      onPressed: refreshing ? null : _refresh,
+                      icon: refreshing
+                          ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.refresh_rounded),
+                      label: const Text('بروزرسانی'),
+                    ),
+                  ],
+                ),
+                if (articles.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      'هنوز مطلبی از این دسته دریافت نشده است. اتصال RSS بعضی سایت‌ها ممکن است تغییر کند؛ برای مشاهده مستقیم از درگاه‌های بالا استفاده کن.',
+                      style: TextStyle(color: Colors.grey, height: 1.6),
+                    ),
+                  )
+                else
+                  for (final article in articles.take(30))
+                    Card(
+                      child: ListTile(
+                        title: Text(article.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                        subtitle: Text(
+                          '${article.feedTitle} • ${article.published.toLocal()}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        trailing: const Icon(Icons.chevron_left_rounded),
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(builder: (_) => ArticlePage(article)),
+                        ),
+                      ),
+                    ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'ویدئوها در این نسخه از درگاه رسمی ناشر باز می‌شوند؛ پخش درون‌برنامه‌ای یا دانلود خودکار فقط پس از فراهم‌شدن API و مجوز رسانه اضافه می‌شود.',
+                    style: TextStyle(color: Colors.grey, fontSize: 11, height: 1.6),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
 }
