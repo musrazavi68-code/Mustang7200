@@ -490,7 +490,7 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
       leading: Icon(newsService.feedErrors.containsKey(f.id) ? Icons.error_outline_rounded : newsService.successfulFeeds.contains(f.id) ? Icons.check_circle_outline_rounded : Icons.rss_feed_rounded,
         color: newsService.feedErrors.containsKey(f.id) ? Colors.orange : newsService.successfulFeeds.contains(f.id) ? Colors.green : null),
       title:Text(f.title),
-      subtitle:Text('${f.category} • ${newsService.feedErrors[f.id] ?? (newsService.successfulFeeds.contains(f.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${f.url}',maxLines:3,overflow:TextOverflow.ellipsis),
+      subtitle:Text('${f.category} • ${newsService.articles.where((article)=>article.feedId==f.id).length} خبر • ${newsService.feedErrors[f.id] ?? (newsService.successfulFeeds.contains(f.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${f.url}',maxLines:3,overflow:TextOverflow.ellipsis),
       trailing:Wrap(children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
     const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
   ])));
