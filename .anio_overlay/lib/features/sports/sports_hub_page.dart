@@ -47,11 +47,11 @@ class _SportsHubPageState extends State<SportsHubPage> {
  }
  Widget _table(SportsStandingGroup group)=>SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
   columnSpacing:16,horizontalMargin:10,dataRowMinHeight:46,dataRowMaxHeight:56,
-  columns:const [DataColumn(label:Text('رتبه')),DataColumn(label:Text('باشگاه')),DataColumn(label:Text('بازی')),DataColumn(label:Text('برد')),DataColumn(label:Text('مساوی')),DataColumn(label:Text('باخت')),DataColumn(label:Text('تفاضل')),DataColumn(label:Text('امتیاز')),DataColumn(label:Text('فرم'))],
+  columns:const [DataColumn(label:Text('رتبه')),DataColumn(label:Text('تغییر')),DataColumn(label:Text('باشگاه')),DataColumn(label:Text('بازی')),DataColumn(label:Text('برد')),DataColumn(label:Text('مساوی')),DataColumn(label:Text('باخت')),DataColumn(label:Text('تفاضل')),DataColumn(label:Text('امتیاز')),DataColumn(label:Text('فرم'))],
   rows:[for(final r in group.rows)DataRow(
    onSelectChanged:r.teamId==null?null:(_)=>_open('https://www.varzesh3.com/team/${r.teamId}'),
    cells:[
-    DataCell(Text('${r.rank}')),DataCell(_team(r)),DataCell(Text('${r.played??'—'}')),DataCell(Text('${r.won??'—'}')),
+    DataCell(Text('${r.rank}')),DataCell(Text(r.rankChange==null?'—':r.rankChange!>0?'↑ ${r.rankChange}':r.rankChange!<0?'↓ ${r.rankChange!.abs()}':'—')),DataCell(_team(r)),DataCell(Text('${r.played??'—'}')),DataCell(Text('${r.won??'—'}')),
     DataCell(Text('${r.drawn??'—'}')),DataCell(Text('${r.lost??'—'}')),
     DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
     DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
@@ -81,6 +81,7 @@ class _SportsHubPageState extends State<SportsHubPage> {
       Card(clipBehavior:Clip.antiAlias,child:_table(g)),
      ],
     ],
+    if(_standings!=null)OutlinedButton.icon(onPressed:()=>_open(_standings!.pageUrl),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده صفحه لیگ در ورزش سه')),
     if(_error!=null||_standings==null)...[
      const SizedBox(height:8),OutlinedButton.icon(onPressed:()=>_open(fallback),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده جدول در سایت ورزش سه')),
      if(_sport=='football'&&_selected?.id==6)OutlinedButton.icon(onPressed:()=>_open('https://soot360.com/embed/league/6'),icon:const Icon(Icons.table_chart),label:const Text('جدول پشتیبان لیگ برتر ایران')),
