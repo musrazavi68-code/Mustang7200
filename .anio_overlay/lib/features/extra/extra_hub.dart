@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 import '../news/article_page.dart';
+import '../news/article_image.dart';
+import '../../core/util.dart';
 import '../news/news_models.dart';
 import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
@@ -443,7 +445,9 @@ class _PortalPageState extends State<PortalPage> {
     }
     if (widget.kind == 'jobs') {
       return [
-        ('ایران استخدام', 'آگهی‌ها، اخبار و آزمون‌های استخدامی', 'https://iranestekhdam.ir/', Icons.work_outline_rounded),
+        ('آگهی‌های استخدامی', 'جست‌وجوی فرصت‌های شغلی و موقعیت‌های استخدام', 'https://kar.iranestekhdam.ir/redirect-to?link=job', Icons.work_outline_rounded),
+        ('اخبار مهم استخدام', 'اطلاعیه‌ها و خبرهای استخدامی ایران', 'https://iranestekhdam.ir/', Icons.campaign_outlined),
+        ('آزمون‌های استخدامی', 'جست‌وجوی اطلاعیه‌ها و آزمون‌های استخدامی', 'https://iranestekhdam.ir/?s=%D8%A2%D8%B2%D9%85%D9%88%D9%86+%D8%A7%D8%B3%D8%AA%D8%AE%D8%AF%D8%A7%D9%85%DB%8C', Icons.assignment_turned_in_outlined),
       ];
     }
     return [
@@ -574,17 +578,38 @@ class _PortalPageState extends State<PortalPage> {
                 else
                   for (final article in articles.take(30))
                     Card(
-                      child: ListTile(
-                        title: Text(article.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                        subtitle: Text(
-                          '${article.feedTitle} • ${article.published.toLocal()}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: Icon(article.mediaUrl == null ? Icons.chevron_left_rounded : Icons.play_circle_fill_rounded),
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute(builder: (_) => ArticlePage(article)),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArticlePage(article))),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 104,
+                                height: 92,
+                                child: ArticleImage(imageUrl: article.image as String?, articleUrl: article.link as String),
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(article.title, textDirection: TextDirection.rtl, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                                const SizedBox(height: 5),
+                                Text(stripHtml(article.content), textDirection: TextDirection.rtl, maxLines: 3, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.45)),
+                                const SizedBox(height: 5),
+                                Row(children: [
+                                  Expanded(child: Text('${article.feedTitle} • ${article.published.toLocal()}',
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.grey))),
+                                  Icon(article.mediaUrl == null ? Icons.chevron_left_rounded : Icons.play_circle_fill_rounded, size: 20),
+                                ]),
+                              ],
+                            )),
+                          ]),
                         ),
                       ),
                     ),
