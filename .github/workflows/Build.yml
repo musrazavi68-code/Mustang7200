@@ -282,7 +282,7 @@ jobs:
                       signingConfig = if (keystorePropertiesFile.exists()) {
                           signingConfigs.getByName("anioRelease")
                       } else {
-                          signingConfigs.getByName("debug")
+                          throw GradleException("ANIO RELEASE BLOCKED: persistent release signing is required; debug signing is forbidden.")
                       }
                   }
               }"""
