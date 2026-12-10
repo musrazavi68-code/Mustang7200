@@ -457,8 +457,6 @@ checks = {
     "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
     "Flutter test dependency": "flutter_test:" in pubspec.read_text(),
     "news category taxonomy": "class NewsCategoryStyle" in (lib / "features" / "news" / "news_category_style.dart").read_text(),
-    "main news card category frame": "NewsCategoryFrame(" in news_page.read_text(),
-    "assistant search result category frame": "NewsCategoryFrame(" in assistant.read_text(),
 }
 missing = [name for name, passed in checks.items() if not passed]
 if missing:
@@ -607,5 +605,14 @@ if "NewsCategoryFrame(" not in assistant_data:
         raise SystemExit("ANIO repair: assistant result card closing pattern not found")
     assistant_data = assistant_data.replace(old_end, new_end, 1)
 assistant.write_text(assistant_data)
+
+category_checks = {
+    "main news card category frame": "NewsCategoryFrame(" in news_page.read_text(),
+    "assistant search result category frame": "NewsCategoryFrame(" in assistant.read_text(),
+    "category style import": "news_category_style.dart" in news_page.read_text(),
+}
+missing_categories = [name for name, passed in category_checks.items() if not passed]
+if missing_categories:
+    raise SystemExit("ANIO category frame verification failed: " + ", ".join(missing_categories))
 
 print("ANIO category-aware news frames applied")
