@@ -211,7 +211,7 @@ jobs:
               if marker not in text:
                   raise SystemExit("Could not locate generated Android Gradle android block.")
               text = text.replace(marker, setup, 1)
-              pattern = r'buildTypes\\s*\\{\\s*release\\s*\\{[\\s\\S]*?signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)[\\s\\S]*?\\}\\s*\\}'
+              pattern = r'buildTypes\s*\{\s*release\s*\{[\s\S]*?signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)[\s\S]*?\}\s*\}'
               replacement = """    signingConfigs {
                   if (keystorePropertiesFile.exists()) {
                       create("anioRelease") {
