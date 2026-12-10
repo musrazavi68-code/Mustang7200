@@ -76,7 +76,7 @@ manifest = (root / "pubspec.yaml").read_text()
 entry = root / "lib/main.dart"
 if not entry.is_file():
     raise SystemExit("ANIO audit: lib/main.dart is missing")
-if not re.search(r"(?m)^name:\\s*[A-Za-z0-9_]+", manifest):
+if not re.search(r"(?m)^name:[ \t]*[A-Za-z0-9_]+", manifest):
     raise SystemExit("ANIO audit: pubspec package name is invalid")
 if "flutter:" not in manifest:
     raise SystemExit("ANIO audit: Flutter SDK dependency is missing")
@@ -85,7 +85,7 @@ if not dart_files:
     raise SystemExit("ANIO audit: no Dart source files found")
 for file in dart_files:
     text = file.read_text(errors="replace")
-    if "\\x00" in text:
+    if chr(0) in text:
         raise SystemExit(f"ANIO audit: NUL byte in {file}")
 print(f"ANIO source audit passed: {len(dart_files)} Dart files inspected")
 PY
