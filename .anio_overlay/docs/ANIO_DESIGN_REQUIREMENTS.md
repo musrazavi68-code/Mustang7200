@@ -27,3 +27,11 @@ Treat the newly supplied hand sketch (2026-12-10) as the primary visual referenc
 - Produce Figma frames for representative narrow phone, large phone, foldable compact/expanded, iPad portrait/landscape, and web/desktop widths.
 - Validate text scaling, safe areas, touch targets, keyboard/scroll behavior, image aspect ratios, loading/empty/error states, and navigation on each layout class.
 - Preserve all previously requested ANIO capabilities and existing working source features while applying the new visual system.
+
+## News category frames (addition, 2026-12-10)
+- Draw a thin 1.25 px category-specific outline around every article card; keep it consistent in the main news list and assistant search results.
+- Sports: phosphor/lime green; technology: turquoise; culture and arts: purple; politics: black with a subtle contrast halo; social: yellow; employment: white.
+- Additional categories: economy amber, health coral, science indigo, entertainment pink, environment leaf green, international slate blue, and general news luminous blue.
+- Resolve category from the source/feed category first. If it is missing or generic, score title and body keywords; ties or low-confidence classifications fall back to general news rather than forcing a wrong category.
+- Use the same resolver for category filters, search previews, cards, and article details; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
+- Add unit tests for category precedence, Persian/Arabic character normalization, keyword fallback, and unknown-category behavior.
