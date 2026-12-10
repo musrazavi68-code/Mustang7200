@@ -23,7 +23,7 @@ jobs:
       run:
         working-directory: src/mustang720
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select and unpack source
         id: source
@@ -65,7 +65,7 @@ jobs:
           echo "SHA-256:" >> "$GITHUB_STEP_SUMMARY"
           sha256sum "$ZIP" >> "$GITHUB_STEP_SUMMARY"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -75,7 +75,7 @@ jobs:
           channel: stable
 
       - name: Restore Flutter and Android build caches
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.pub-cache
@@ -251,7 +251,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ANIO-Android-APK
           path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
@@ -269,7 +269,7 @@ jobs:
 
       - name: Upload extracted Android source audit snapshot
         if: success()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ANIO-Android-Source-Audit
           path: ${{ runner.temp }}/anio-source-audit/ANIO-Android-Source-Audit.tar.gz
@@ -295,7 +295,7 @@ jobs:
     name: Build iPhone app (unsigned validation)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Select and unpack ANIO source
         shell: bash
@@ -322,7 +322,7 @@ jobs:
           channel: stable
 
       - name: Restore Flutter package cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.pub-cache
           key: ${{ runner.os }}-anio-ios-flutter-${{ hashFiles('ANIO_source_update.zip', 'ANIO_source_update(2).zip') }}-v2
@@ -394,7 +394,7 @@ jobs:
           test -d build/ios/iphoneos/Runner.app
           ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app ANIO-iOS-no-code-sign.app.zip
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: anio-iphone-ios-unsigned-app
           path: src/mustang720/ANIO-iOS-no-code-sign.app.zip
