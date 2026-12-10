@@ -1,0 +1,130 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import '../news/news_models.dart';
+import '../news/news_service.dart';
+
+const navy = Color(0xFF10233D);
+class ExtraHubPage extends StatelessWidget {
+  const ExtraHubPage({super.key});
+  @override Widget build(BuildContext context) {
+    final entries = <(String, IconData, Widget)>[
+      ('آب‌وهوا', Icons.cloud, const WeatherPage()),
+      ('منچ دونفره', Icons.casino, const LudoPage()),
+      ('پیانوی مجازی', Icons.piano, const PianoPage()),
+      ('مدیریت منابع خبری', Icons.rss_feed, const FeedManagerPage()),
+      ('فرهنگ و هنر', Icons.palette, const PortalPage(kind: 'art')),
+      ('استخدام', Icons.work, const PortalPage(kind: 'jobs')),
+      ('ویدئو و فناوری', Icons.play_circle, const PortalPage(kind: 'video')),
+    ];
+    return Scaffold(appBar: AppBar(title: const Text('امکانات ANIO')), body: ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(22)), child: const Text('همه‌چیز در یک‌جا؛ ابزارها و سرگرمی‌های ANIO', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900))),
+      const SizedBox(height: 12),
+      for (final e in entries) Card(child: ListTile(leading: CircleAvatar(child: Icon(e.$2)), title: Text(e.$1), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => e.$3)))),
+    ]));
+  }
+}
+
+class WeatherPage extends StatefulWidget { const WeatherPage({super.key}); @override State<WeatherPage> createState()=>_WeatherPageState(); }
+class _WeatherPageState extends State<WeatherPage> {
+  final cities=['تهران','مشهد','اصفهان','شیراز','تبریز','رشت','اهواز','کرمان','یزد','قم','ساری','بندرعباس'];
+  String city='تهران'; Map<String,dynamic>? weather; bool busy=false; String? error;
+  Future<void> load() async {
+    setState(() { busy=true; error=null; });
+    try {
+      final g=await http.get(Uri.https('geocoding-api.open-meteo.com','/v1/search',{'name':city,'count':'1','language':'fa','format':'json'})).timeout(const Duration(seconds:15));
+      final found=(jsonDecode(g.body)['results'] as List? ?? []);
+      if(found.isEmpty) throw Exception('شهر پیدا نشد');
+      final p=found.first;
+      final r=await http.get(Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'${p['latitude']}','longitude':'${p['longitude']}','current':'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m','hourly':'temperature_2m,precipitation_probability','daily':'temperature_2m_max,temperature_2m_min,precipitation_probability_max','timezone':'auto','forecast_days':'7'})).timeout(const Duration(seconds:20));
+      if(r.statusCode!=200) throw Exception('خطای سرویس');
+      weather=jsonDecode(r.body);
+    } catch(e) { error='دریافت اطلاعات ناموفق بود: $e'; }
+    finally { if(mounted) setState(()=>busy=false); }
+  }
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext context) {
+    final c=weather?['current'] as Map<String,dynamic>?;
+    final h=weather?['hourly'] as Map<String,dynamic>?;
+    final d=weather?['daily'] as Map<String,dynamic>?;
+    return Scaffold(appBar:AppBar(title:const Text('آب‌وهوای شهرها')),body:ListView(padding:const EdgeInsets.all(16),children:[
+      DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'انتخاب شهر',border:OutlineInputBorder()),items:[for(final x in cities)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
+      if(busy) const Center(child:CircularProgressIndicator()),
+      if(error!=null) Text(error!,style:const TextStyle(color:Colors.red)),
+      if(c!=null) Container(margin:const EdgeInsets.symmetric(vertical:12),padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(city,style:const TextStyle(color:Colors.white70)),Text('${c['temperature_2m']}°',style:const TextStyle(color:Colors.white,fontSize:48,fontWeight:FontWeight.w900)),
+        Text('احساسی ${c['apparent_temperature']}° • رطوبت ${c['relative_humidity_2m']}٪',style:const TextStyle(color:Colors.white)),
+        Text('باد ${c['wind_speed_10m']} کیلومتر/ساعت • بارش ${c['precipitation']} میلی‌متر',style:const TextStyle(color:Colors.white70))])),
+      if(h!=null) const Text('پیش‌بینی ساعتی',style:TextStyle(fontWeight:FontWeight.w900)),
+      if(h!=null) SizedBox(height:88,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<min(12,(h['time'] as List).length);i++)Container(width:82,margin:const EdgeInsets.all(5),padding:const EdgeInsets.all(7),decoration:BoxDecoration(color:Colors.lightBlue.withOpacity(.15),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text((h['time'][i] as String).substring(11,16)),Text('${h['temperature_2m'][i]}°'),Text('بارش ${h['precipitation_probability'][i]}٪',style:const TextStyle(fontSize:10))]))])),
+      if(d!=null) const Text('پیش‌بینی هفتگی',style:TextStyle(fontWeight:FontWeight.w900)),
+      if(d!=null) for(var i=0;i<(d['time'] as List).length;i++) ListTile(dense:true,title:Text(d['time'][i]),subtitle:Text('بارش ${d['precipitation_probability_max'][i]}٪'),trailing:Text('${d['temperature_2m_min'][i]}° تا ${d['temperature_2m_max'][i]}°')),
+      const Divider(),const Text('منبع: Open-Meteo؛ پیش‌بینی مدل است و داده رسمی ایستگاه سازمان هواشناسی ایران نیست.',style:TextStyle(fontSize:11,color:Colors.grey)),
+      TextButton(onPressed:()=>launchUrl(Uri.parse('https://www.irimo.ir/far/index.php')),child:const Text('وب‌سایت سازمان هواشناسی ایران')),
+    ]));
+  }
+}
+
+class LudoPage extends StatefulWidget { const LudoPage({super.key}); @override State<LudoPage> createState()=>_LudoPageState(); }
+class _LudoPageState extends State<LudoPage> {
+  int red=0,blue=0,turn=0,dice=1; bool ai=true,busy=false; final rng=Random();
+  Future<void> roll() async {
+    if(busy||red>=30||blue>=30)return;
+    setState(()=>busy=true); await Future.delayed(const Duration(milliseconds:300));
+    final n=rng.nextInt(6)+1;
+    setState(() { dice=n; if(turn==0){red=min(30,red+n);}else{blue=min(30,blue+n);} if(n!=6)turn=1-turn; busy=false; });
+    if(ai&&turn==1&&red<30&&blue<30){await Future.delayed(const Duration(milliseconds:600));final x=rng.nextInt(6)+1;if(mounted)setState(() { dice=x; blue=min(30,blue+x); if(x!=6)turn=0; });}
+  }
+  Widget track(String name,int v,Color color)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('$name  $v/30',style:const TextStyle(color:Colors.white)),const SizedBox(height:6),LinearProgressIndicator(value:v/30,minHeight:16,color:color,backgroundColor:Colors.white12)]);
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('منچ دونفره')),body:ListView(padding:const EdgeInsets.all(16),children:[
+    SwitchListTile(title:const Text('حریف هوشمند'),subtitle:const Text('خاموش: بازی دونفره روی یک دستگاه'),value:ai,onChanged:(v)=>setState(()=>ai=v)),
+    Container(padding:const EdgeInsets.all(18),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(children:[
+      Text('نوبت ${turn==0?'قرمز':'آبی'}',style:const TextStyle(color:Colors.white,fontSize:20,fontWeight:FontWeight.w900)),
+      track('بازیکن قرمز',red,Colors.redAccent),const SizedBox(height:15),track(ai?'هوش مصنوعی':'بازیکن آبی',blue,Colors.lightBlueAccent),
+      const SizedBox(height:18),Text('🎲 $dice',style:const TextStyle(color:Colors.white,fontSize:34)),
+      FilledButton(onPressed:busy||red>=30||blue>=30?null:roll,child:const Text('پرتاب تاس')),
+      if(red>=30||blue>=30)Text(red>=30?'قرمز برنده شد!':'آبی برنده شد!',style:const TextStyle(color:Colors.amber,fontWeight:FontWeight.bold)),
+      TextButton(onPressed:()=>setState(() { red=0; blue=0; turn=0; dice=1; }),child:const Text('شروع دوباره',style:TextStyle(color:Colors.white))),
+    ])),
+    const Text('نمونه اولیه قابل‌بازی با مسیر امتیازی ۳۰ خانه‌ای؛ قوانین کامل تخته منچ، چهار مهره و برخورد مهره‌ها هنوز تکمیل نشده است.',style:TextStyle(color:Colors.grey,fontSize:11)),
+  ]));
+}
+
+class PianoPage extends StatefulWidget { const PianoPage({super.key}); @override State<PianoPage> createState()=>_PianoPageState(); }
+class _PianoPageState extends State<PianoPage> {
+  final player=AudioPlayer(); final hz=[261.63,293.66,329.63,349.23,392.0,440.0,493.88,523.25]; final names=['دو','رِ','می','فا','سُل','لا','سی','دو']; String label='یک کلید را لمس کن';
+  Uint8List wav(double f){const rate=22050,n=8820;final b=ByteData(44+n*2);void u16(int o,int v)=>b.setUint16(o,v,Endian.little);void u32(int o,int v)=>b.setUint32(o,v,Endian.little);for(var i=0;i<4;i++){b.setUint8(i,'RIFF'.codeUnitAt(i));b.setUint8(8+i,'WAVE'.codeUnitAt(i));b.setUint8(12+i,'fmt '.codeUnitAt(i));b.setUint8(36+i,'data'.codeUnitAt(i));}u32(4,36+n*2);u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);u32(40,n*2);for(var i=0;i<n;i++){final t=i/rate;final env=min(1.0,min(t/.02,(.4-t)/.07));b.setInt16(44+i*2,(sin(2*pi*f*t)*env*.35*32767).round(),Endian.little);}return b.buffer.asUint8List();}
+  Future<void> play(int i)async{setState(()=>label='نت ${names[i]}');await player.stop();await player.play(BytesSource(wav(hz[i])));}
+  @override void dispose(){player.dispose();super.dispose();}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('پیانوی مجازی')),body:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+    Text(label,style:const TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const SizedBox(height:20),
+    Expanded(child:Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<8;i++)Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:2),child:Material(color:i==0||i==7?const Color(0xFFFFD88A):Colors.white,elevation:4,borderRadius:BorderRadius.circular(8),child:InkWell(onTap:()=>play(i),child:Align(alignment:Alignment.bottomCenter,child:Padding(padding:const EdgeInsets.only(bottom:16),child:Text(names[i],style:const TextStyle(color:navy,fontWeight:FontWeight.bold))))))))])),
+    const Text('صدای نت‌ها روی دستگاه تولید می‌شود؛ نیازی به اینترنت نیست.',style:TextStyle(color:Colors.grey,fontSize:11)),
+  ])));
+}
+
+class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}); @override State<FeedManagerPage> createState()=>_FeedManagerPageState(); }
+class _FeedManagerPageState extends State<FeedManagerPage> {
+  final title=TextEditingController(),url=TextEditingController(),category=TextEditingController(text:'عمومی');
+  Future<void> add()async{final u=Uri.tryParse(url.text.trim());if(title.text.trim().isEmpty||u==null||!u.hasAuthority)return;await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}',title.text.trim(),u.toString(),category.text.trim()));title.clear();url.clear();}
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
+    Text('منابع فعال: ${newsService.feeds.length}',style:const TextStyle(fontWeight:FontWeight.bold)),
+    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f)))),
+    const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
+  ])));
+  @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
+}
+
+class PortalPage extends StatelessWidget {
+  final String kind; const PortalPage({super.key,required this.kind});
+  String get title=>kind=='art'?'فرهنگ و هنر':kind=='jobs'?'استخدام':'ویدئو و فناوری';
+  List<(String,String,String)> get links=>kind=='art'?[('ایران کارتون','مسابقه و آثار کارتونی','https://www.irancartoon.com/ir/contests'),('روز‌رنگ','هنرهای تجسمی','https://roozrang.ir/category/news'),('آرتی‌مگ','اخبار فرهنگ و هنر','https://artymag.ir/news/provinces')]:kind=='jobs'?[('ایران استخدام','آگهی و آزمون استخدامی','https://iranestekhdam.ir/')]:[('زومیت','فناوری و ویدئو','https://www.zoomit.ir/'),('زومجی','بازی و سرگرمی','https://www.zoomg.ir/'),('فارنِت','فناوری و راهنما','https://farnet.io/'),('گجت‌نیوز','خبر و ویدئو','https://gadgetnews.net/'),('TED Talks فارسی','ویدئوهای آموزشی','https://tedtalks-fa.ir/')];
+  @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:Text(title)),body:ListView(padding:const EdgeInsets.all(16),children:[
+    for(final l in links)Card(child:ListTile(leading:const CircleAvatar(child:Icon(Icons.open_in_new)),title:Text(l.$1,style:const TextStyle(fontWeight:FontWeight.bold)),subtitle:Text(l.$2),trailing:const Icon(Icons.chevron_left),onTap:()=>launchUrl(Uri.parse(l.$3),mode:LaunchMode.externalApplication))),
+    const Text('این نسخه درگاه‌های مستقیم را باز می‌کند؛ دریافت خودکار ویدئو و محتوا به API یا RSS معتبر هر سایت نیاز دارد.',style:TextStyle(color:Colors.grey,fontSize:11)),
+  ]));
+}
