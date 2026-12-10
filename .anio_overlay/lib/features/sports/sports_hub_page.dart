@@ -45,19 +45,52 @@ class _SportsHubPageState extends State<SportsHubPage> {
    ConstrainedBox(constraints:const BoxConstraints(maxWidth:170),child:Text(row.name,maxLines:1,overflow:TextOverflow.ellipsis)),
   ]);
  }
- Widget _table(SportsStandingGroup group)=>SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
-  columnSpacing:16,horizontalMargin:10,dataRowMinHeight:46,dataRowMaxHeight:56,
-  columns:const [DataColumn(label:Text('رتبه')),DataColumn(label:Text('تغییر')),DataColumn(label:Text('باشگاه')),DataColumn(label:Text('بازی')),DataColumn(label:Text('برد')),DataColumn(label:Text('مساوی')),DataColumn(label:Text('باخت')),DataColumn(label:Text('تفاضل')),DataColumn(label:Text('امتیاز')),DataColumn(label:Text('فرم'))],
-  rows:[for(final r in group.rows)DataRow(
-   onSelectChanged:r.teamId==null?null:(_)=>_open('https://www.varzesh3.com/team/${r.teamId}'),
-   cells:[
-    DataCell(Text('${r.rank}')),DataCell(Text(r.rankChange==null?'—':r.rankChange!>0?'↑ ${r.rankChange}':r.rankChange!<0?'↓ ${r.rankChange!.abs()}':'—')),DataCell(_team(r)),DataCell(Text('${r.played??'—'}')),DataCell(Text('${r.won??'—'}')),
-    DataCell(Text('${r.drawn??'—'}')),DataCell(Text('${r.lost??'—'}')),
-    DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
-    DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
-    DataCell(Text(r.form.isEmpty?'—':r.form,style:const TextStyle(letterSpacing:2,fontWeight:FontWeight.bold))),
-   ])],
- ));
+ Widget _table(SportsStandingGroup group) {
+  final volleyball=_sport=='volleyball';
+  final basketball=_sport=='basketball';
+  final columns=<DataColumn>[
+    const DataColumn(label:Text('رتبه')),
+    const DataColumn(label:Text('تغییر')),
+    const DataColumn(label:Text('باشگاه')),
+    const DataColumn(label:Text('بازی')),
+    const DataColumn(label:Text('برد')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('مساوی')),
+    const DataColumn(label:Text('باخت')),
+    if(volleyball) const DataColumn(label:Text('ست برد')),
+    if(volleyball) const DataColumn(label:Text('ست باخت')),
+    if(basketball) const DataColumn(label:Text('امتیاز زده')),
+    if(basketball) const DataColumn(label:Text('امتیاز خورده')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('تفاضل گل')),
+    const DataColumn(label:Text('امتیاز')),
+    const DataColumn(label:Text('فرم')),
+  ];
+  final rows=<DataRow>[];
+  for(final r in group.rows) {
+    rows.add(DataRow(
+      onSelectChanged:r.teamId==null?null:(_)=>_open('https://www.varzesh3.com/team/${r.teamId}'),
+      cells:[
+        DataCell(Text('${r.rank}')),
+        DataCell(Text(r.rankChange==null?'—':r.rankChange!>0?'↑ ${r.rankChange}':r.rankChange!<0?'↓ ${r.rankChange!.abs()}':'—')),
+        DataCell(_team(r)),
+        DataCell(Text('${r.played??'—'}')),
+        DataCell(Text('${r.won??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text('${r.drawn??'—'}')),
+        DataCell(Text('${r.lost??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsWon??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsLost??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsScored??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsConceded??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
+        DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
+        DataCell(Text(r.form.isEmpty?'—':r.form,style:const TextStyle(letterSpacing:2,fontWeight:FontWeight.bold))),
+      ],
+    ));
+  }
+  return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+    columnSpacing:16,horizontalMargin:10,dataRowMinHeight:46,dataRowMaxHeight:56,
+    columns:columns,rows:rows,
+  ));
+ }
  @override Widget build(BuildContext context){
   final fallback=_standings?.pageUrl??(_selected==null?'https://www.varzesh3.com':'https://www.varzesh3.com/league/${_selected!.id}');
   return Scaffold(appBar:AppBar(title:const Text('جدول‌ها و رده‌بندی ورزشی'),actions:[IconButton(tooltip:'بازخوانی',onPressed:_selected==null?null:()=>_loadLeague(_selected!),icon:const Icon(Icons.refresh))]),
