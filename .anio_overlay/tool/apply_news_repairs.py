@@ -309,7 +309,10 @@ if "List<Article> get personalizedTrending" not in data:
     return result;
   }
 
-  Future<void> recordInterest(Article article) => recordCategoryInterest(article.category);
+  Future<void> recordInterest(Article article) async {
+    article.read = true;
+    await recordCategoryInterest(article.category);
+  }
 
   Future<void> recordCategoryInterest(String value) async {
     final category = value.trim();
@@ -339,7 +342,6 @@ article = article_page.read_text()
 old_open = "    WidgetsBinding.instance.addPostFrameCallback((_) => newsService.markRead(widget.article));"
 new_open = """    WidgetsBinding.instance.addPostFrameCallback((_) {
       newsService.recordInterest(widget.article);
-      newsService.markRead(widget.article);
     });"""
 if old_open in article:
     article = article.replace(old_open, new_open, 1)
