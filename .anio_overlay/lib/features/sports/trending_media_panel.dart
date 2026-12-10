@@ -26,8 +26,11 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
  }
  Future<void> _openUrl(String url) async {final ok=await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication);if(!ok&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('بازکردن سایت مرجع ممکن نشد.')));}
  @override Widget build(BuildContext context) {
-  final cards=<Widget>[for(final x in _popular)_remoteCard(x),for(final x in _videos)_remoteCard(x),for(final a in widget.articles.take(8))_articleCard(a)];
+  final remoteCards=<Widget>[for(final x in _popular)_remoteCard(x),for(final x in _videos)_remoteCard(x)];
+  final localCards=<Widget>[for(final a in widget.articles.take(8))_articleCard(a)];
   final preferred=newsService.preferredCategory;
+  final sportsPreferred=preferred!=null&&RegExp(r'ورزشی|فوتبال|والیبال|بسکتبال|فوتسال').hasMatch(preferred);
+  final cards=sportsPreferred?[...remoteCards,...localCards]:[...localCards,...remoteCards];
   return Container(padding:const EdgeInsets.fromLTRB(14,14,14,12),decoration:BoxDecoration(
    borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF173866),Color(0xFF0D3D70),Color(0xFF26315D)]),
    border:Border.all(color:const Color(0xFF2E78B2)),boxShadow:const [BoxShadow(color:Color(0x3327B9F2),blurRadius:22,offset:Offset(0,8))]),
@@ -44,7 +47,7 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
     const SizedBox(height:7),const Text('آمار بازدید فقط برای مواردی نمایش داده می‌شود که خود منبع آن را ارائه کند؛ سایر خبرها بر اساس تازگی و علاقه‌مندی مرتب می‌شوند.',style:TextStyle(color:Color(0xFFB8D5F0),fontSize:10,height:1.4)),
    ]));
  }
- Widget _remoteCard(SportsMediaItem item)=>InkWell(onTap:()=>_openUrl(item.url),borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
+ Widget _remoteCard(SportsMediaItem item)=>InkWell(onTap:(){newsService.recordCategoryInterest('ورزشی');_openUrl(item.url);},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
   child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
    if(item.imageUrl!=null)Image.network(item.imageUrl!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_fallback(item.type))else _fallback(item.type),
    const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x11000000),Color(0xEE061326)]))),
