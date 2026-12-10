@@ -85,13 +85,13 @@ class _WeatherPageState extends State<WeatherPage> {
     final requestedCity=city;
     setState(() { busy=true; error=null; weather=null; });
     try {
-      final g=await http.get(Uri.https('geocoding-api.open-meteo.com','/v1/search',{'name':requestedCity,'count':'1','language':'fa','format':'json'})).timeout(const Duration(seconds:15));
+      final g=await http.get(Uri.https('geocoding-api.open-meteo.com','/v1/search',{'name':requestedCity,'count':'1','language':'fa','format':'json','countryCode':'IR'})).timeout(const Duration(seconds:15));
       if(g.statusCode!=200) throw Exception('خطای سرویس مکان‌یابی (${g.statusCode})');
       final decoded=jsonDecode(g.body);
       final found=decoded is Map ? decoded['results'] : null;
       if(found is! List||found.isEmpty) throw Exception('شهر پیدا نشد');
       final p=found.first;
-      if(p is! Map||p['latitude']==null||p['longitude']==null) throw Exception('مختصات شهر معتبر نیست');
+      if(p is! Map||p['latitude']==null||p['longitude']==null||p['country_code']!='IR') throw Exception('مختصات شهر در ایران معتبر نیست');
       final response=await http.get(Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'${p['latitude']}','longitude':'${p['longitude']}','current':'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m','hourly':'temperature_2m,precipitation_probability','daily':'temperature_2m_max,temperature_2m_min,precipitation_probability_max','timezone':'auto','forecast_days':'7'})).timeout(const Duration(seconds:20));
       if(response.statusCode!=200) throw Exception('خطای سرویس پیش‌بینی (${response.statusCode})');
       final payload=jsonDecode(response.body);
