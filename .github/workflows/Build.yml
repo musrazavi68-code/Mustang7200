@@ -228,13 +228,13 @@ jobs:
               raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
           if not any(configured):
               with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  output.write("ready=false\\n")
+                  output.write("ready=false\n")
               with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
-                  summary.write("## Release packaging\\n- Status: waiting for persistent ANIO signing secrets.\\n- Android analysis, source audit, and tests can still pass; no APK (debug or otherwise) is produced.\\n")
+                  summary.write("## Release packaging\n- Status: waiting for persistent ANIO signing secrets.\n- Android analysis, source audit, and tests can still pass; no APK (debug or otherwise) is produced.\n")
               print("ANIO release packaging skipped: persistent signing secrets are not configured. Debug signing remains forbidden.")
               raise SystemExit(0)
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("ready=true\\n")
+              output.write("ready=true\n")
           android = Path("android")
           if all(configured):
               try:
@@ -301,6 +301,10 @@ jobs:
                   raise SystemExit("Could not locate generated release debug-signing block.")
               gradle.write_text(text)
           PY
+          if ! grep -qx 'ready=true' "$GITHUB_OUTPUT"; then
+            echo "Release APK steps are skipped until persistent signing is configured."
+            exit 0
+          fi
           test -f android/key.properties
           echo "- APK signing: persistent ANIO upload key (mandatory)" >> "$GITHUB_STEP_SUMMARY"
 
