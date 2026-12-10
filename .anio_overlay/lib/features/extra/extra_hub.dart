@@ -260,7 +260,20 @@ class _PianoPageState extends State<PianoPage> {
 class FeedManagerPage extends StatefulWidget { const FeedManagerPage({super.key}); @override State<FeedManagerPage> createState()=>_FeedManagerPageState(); }
 class _FeedManagerPageState extends State<FeedManagerPage> {
   final title=TextEditingController(),url=TextEditingController(),category=TextEditingController(text:'عمومی');
-  Future<void> add()async{final u=Uri.tryParse(url.text.trim());if(title.text.trim().isEmpty||u==null||!u.hasAuthority)return;await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}',title.text.trim(),u.toString(),category.text.trim()));title.clear();url.clear();}
+  Future<void> add()async{
+    final u=Uri.tryParse(url.text.trim());
+    if(title.text.trim().isEmpty||u==null||!u.hasAuthority||!['http','https'].contains(u.scheme)){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('نام و نشانی معتبر http یا https وارد کن.')));
+      return;
+    }
+    if(newsService.feeds.any((feed)=>feed.url==u.toString())){
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('این منبع قبلاً اضافه شده است.')));
+      return;
+    }
+    await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}',title.text.trim(),u.toString(),category.text.trim()));
+    title.clear();url.clear();
+    if(mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('منبع اضافه شد. برای بررسی، بروزرسانی را اجرا کن.')));
+  }
   Future<void> _edit(Feed f) async {
     final t=TextEditingController(text:f.title), u=TextEditingController(text:f.url), cat=TextEditingController(text:f.category);
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>AlertDialog(title:const Text('ویرایش منبع'),content:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:t,decoration:const InputDecoration(labelText:'نام')),TextField(controller:u,decoration:const InputDecoration(labelText:'نشانی RSS/Atom')),TextField(controller:cat,decoration:const InputDecoration(labelText:'دسته‌بندی'))])),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('انصراف')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('ذخیره'))]));
@@ -269,7 +282,12 @@ class _FeedManagerPageState extends State<FeedManagerPage> {
   }
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('مدیریت منابع خبری')),body:ListenableBuilder(listenable:newsService,builder:(context,_)=>ListView(padding:const EdgeInsets.all(14),children:[
     Text('منابع فعال: ${newsService.feeds.length}',style:const TextStyle(fontWeight:FontWeight.bold)),
-    for(final f in newsService.feeds)Card(child:ListTile(title:Text(f.title),subtitle:Text('${f.category} • ${f.url}',maxLines:2,overflow:TextOverflow.ellipsis),trailing:Wrap(children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
+    for(final f in newsService.feeds)Card(child:ListTile(
+      leading: Icon(newsService.feedErrors.containsKey(f.id) ? Icons.error_outline_rounded : newsService.successfulFeeds.contains(f.id) ? Icons.check_circle_outline_rounded : Icons.rss_feed_rounded,
+        color: newsService.feedErrors.containsKey(f.id) ? Colors.orange : newsService.successfulFeeds.contains(f.id) ? Colors.green : null),
+      title:Text(f.title),
+      subtitle:Text('${f.category} • ${newsService.feedErrors[f.id] ?? (newsService.successfulFeeds.contains(f.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${f.url}',maxLines:3,overflow:TextOverflow.ellipsis),
+      trailing:Wrap(children:[IconButton(icon:const Icon(Icons.edit_outlined),onPressed:()=>_edit(f)),IconButton(icon:const Icon(Icons.delete_outline,color:Colors.red),onPressed:()=>newsService.removeFeed(f))]))),
     const Divider(),TextField(controller:title,decoration:const InputDecoration(labelText:'نام منبع')),TextField(controller:url,decoration:const InputDecoration(labelText:'آدرس RSS/Atom'),keyboardType:TextInputType.url),TextField(controller:category,decoration:const InputDecoration(labelText:'دسته‌بندی')),FilledButton(onPressed:add,child:const Text('افزودن منبع')),
   ])));
   @override void dispose(){title.dispose();url.dispose();category.dispose();super.dispose();}
