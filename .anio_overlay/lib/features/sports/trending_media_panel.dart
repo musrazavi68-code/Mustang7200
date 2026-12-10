@@ -30,7 +30,7 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
   final localCards=<Widget>[for(final a in widget.articles.take(8))_articleCard(a)];
   final preferred=newsService.preferredCategory;
   final sportsPreferred=preferred!=null&&RegExp(r'ورزشی|فوتبال|والیبال|بسکتبال|فوتسال').hasMatch(preferred);
-  final cards=sportsPreferred?[...remoteCards,...localCards]:[...localCards,...remoteCards];
+  final cards=preferred==null||sportsPreferred?[...remoteCards,...localCards]:[...localCards,...remoteCards];
   return Container(padding:const EdgeInsets.fromLTRB(14,14,14,12),decoration:BoxDecoration(
    borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF173866),Color(0xFF0D3D70),Color(0xFF26315D)]),
    border:Border.all(color:const Color(0xFF2E78B2)),boxShadow:const [BoxShadow(color:Color(0x3327B9F2),blurRadius:22,offset:Offset(0,8))]),
