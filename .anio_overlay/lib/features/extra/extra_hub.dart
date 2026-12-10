@@ -385,6 +385,7 @@ class _PianoPageState extends State<PianoPage> {
   final blackAfter=<int>[0,1,3,4,5,7,8,10,11,12];
   final blackHz=<double>[277.18,311.13,369.99,415.30,466.16,554.37,622.25,739.99,830.61,932.33];
   int theme=0;
+  int _playGeneration=0;
   String label='یک کلاویه را لمس کن';
   final palettes=<List<Color>>[
     [const Color(0xFFFFD88A),Colors.white,const Color(0xFF182D4A)],
@@ -402,12 +403,26 @@ class _PianoPageState extends State<PianoPage> {
     return data.buffer.asUint8List();
   }
   Future<void> play(double hz,String note) async {
+    final generation=++_playGeneration;
+    if(!mounted) return;
     setState(()=>label='نت $note');
-    await HapticFeedback.mediumImpact();
-    await player.stop();
-    await player.play(BytesSource(wav(hz)));
+    try {
+      await HapticFeedback.mediumImpact();
+      if(!mounted||generation!=_playGeneration) return;
+      await player.stop();
+      if(!mounted||generation!=_playGeneration) return;
+      await player.play(BytesSource(wav(hz)));
+    } catch(error) {
+      if(mounted&&generation==_playGeneration) {
+        setState(()=>label='پخش صدا ناموفق بود');
+      }
+    }
   }
-  @override void dispose(){player.dispose();super.dispose();}
+  @override void dispose(){
+    _playGeneration++;
+    player.dispose();
+    super.dispose();
+  }
   @override Widget build(BuildContext context) {
     final palette=palettes[theme];
     return Scaffold(appBar:AppBar(title:const Text('پیانوی مجازی')),body:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
