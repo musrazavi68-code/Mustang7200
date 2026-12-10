@@ -189,26 +189,6 @@ jobs:
           echo "ANIO image and media repair revision: 2"
           flutter pub get
 
-      - name: Configure resilient Gradle dependency mirrors
-        shell: bash
-        run: |
-          mkdir -p "$HOME/.gradle/init.d"
-          cat > "$HOME/.gradle/init.d/anio-repositories.gradle" <<'GRADLE'
-          allprojects {
-              buildscript {
-                  repositories {
-                      maven { url = uri("https://repo1.maven.org/maven2") }
-                      maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
-                  }
-              }
-              repositories {
-                  maven { url = uri("https://repo1.maven.org/maven2") }
-                  maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
-              }
-          }
-          GRADLE
-          echo "Configured Maven Central fallback mirrors for transient 429 responses."
-
       - name: Automatic Dart repair and static analysis
         run: |
           chmod +x tool/auto_repair.sh
@@ -379,12 +359,18 @@ jobs:
             if [[ "$result" -eq 0 ]]; then APK_OK=true; break; fi
             echo "Android build failed on attempt $attempt (exit $result)."
             if [[ "$attempt" -lt 3 ]]; then
-              echo "Running full safe source repair and analyzer before retry..."
-              bash tool/auto_repair.sh
+              if grep -Eqi '429|Too Many Requests|temporarily unavailable|Could not GET|Could not resolve' "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"; then
+                WAIT_SECONDS=$((attempt * 30))
+                echo "Transient dependency repository/network failure detected; backing off for ${WAIT_SECONDS}s before retry."
+                sleep "$WAIT_SECONDS"
+              else
+                echo "Build failure is not a detected repository rate limit; running safe source repair before retry."
+                bash tool/auto_repair.sh
+              fi
             fi
           done
           if [[ "$APK_OK" != true ]]; then
-            echo "::error::Android release build failed after three diagnostic attempts."
+            echo "::error::Android $BUILD_MODE build failed after three diagnostic attempts."
             exit 1
           fi
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
