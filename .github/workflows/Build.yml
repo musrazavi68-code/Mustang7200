@@ -72,6 +72,7 @@ jobs:
           rm -rf lib
           cp -r /tmp/lib_backup lib
           cp /tmp/pubspec_backup.yaml pubspec.yaml
+          rm -f test/widget_test.dart
 
       - name: Add INTERNET permission
         run: |
@@ -206,6 +207,7 @@ jobs:
           rm -rf lib
           cp -R /tmp/anio-ios-lib lib
           cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
+          rm -f test/widget_test.dart
 
       - name: Resolve dependencies and validate Dart
         working-directory: src/mustang720
