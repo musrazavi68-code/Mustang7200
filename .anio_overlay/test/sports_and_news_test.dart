@@ -77,11 +77,16 @@ void main() {
           {'id': 88, 'title': 'ویدئوی مسابقه', 'viewCountHumanReadable': '۵ هزار'},
         ]});
       }
+      if (request.url.path == '/v1.0/news/77') {
+        return jsonResponse({'id': 77, 'body': '<p>متن کامل خبر فارسی</p>'});
+      }
       return http.Response('not found', 404);
     });
     final service = SportsDataService(client: client);
     final news = await service.loadMostReadNews();
     final videos = await service.loadVideos();
+    final fullText = await service.loadArticleText(77);
+    expect(fullText, contains('متن کامل خبر فارسی'));
     expect(news.single.views, '۱۲ هزار');
     expect(news.single.url, 'https://www.varzesh3.com/news/77');
     expect(videos.single.type, 'video');
