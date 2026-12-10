@@ -50,6 +50,8 @@ class TelegramService extends ChangeNotifier {
   bool refreshing = false;
   bool _loaded = false;
 
+  Future<void> load() => _loadCache();
+
   Future<void> _loadCache() async {
     if (_loaded) return;
     _loaded = true;
