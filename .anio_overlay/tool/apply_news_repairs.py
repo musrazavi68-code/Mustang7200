@@ -309,8 +309,10 @@ if "List<Article> get personalizedTrending" not in data:
     return result;
   }
 
-  Future<void> recordInterest(Article article) async {
-    final category = article.category.trim();
+  Future<void> recordInterest(Article article) => recordCategoryInterest(article.category);
+
+  Future<void> recordCategoryInterest(String value) async {
+    final category = value.trim();
     if (category.isEmpty) return;
     categoryOpens[category] = (categoryOpens[category] ?? 0) + 1;
     notifyListeners();
