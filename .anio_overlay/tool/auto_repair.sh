@@ -19,7 +19,7 @@ exec 3>&1
 {
   echo "## ANIO automatic repair engine"
   echo "- Scope: source formatting, analyzer diagnostics, safe Dart fixes, dependency state."
-  echo "- Repair rounds allowed: 3"
+  echo "- Repair rounds allowed: up to 3 (early stop when safe fixes make no source changes)"
   echo "- Source edits are limited to `dart fix --apply` and `dart format`."
 } >> "$SUMMARY"
 
@@ -40,18 +40,41 @@ if grep -Eiq 'dependency is overridden|version solving failed|pub get failed' "$
 fi
 echo "- Flutter/Dart versions captured; dependency graph resolved." >> "$SUMMARY"
 
-# Analyze and repair up to three passes. Every pass has its own retained log.
+# Progressive repair: hash the Dart tree before/after safe fixes. If a pass
+# cannot change source, stop instead of wasting minutes repeating the same analysis.
+source_digest() {
+  python3 - <<'PY'
+from pathlib import Path
+import hashlib
+root = Path("lib")
+h = hashlib.sha256()
+for path in sorted(root.rglob("*.dart")):
+    h.update(str(path).encode())
+    h.update(path.read_bytes())
+print(h.hexdigest())
+PY
+}
+
 PASS=1
 ANALYZE_CODE=1
+REPAIR_SECONDS=0
 while [[ "$PASS" -le 3 ]]; do
-  echo "=== Repair/analyze pass $PASS of 3 ==="
+  echo "=== Progressive repair/analyze pass $PASS of 3 ==="
+  PASS_START=$SECONDS
+  BEFORE_DIGEST="$(source_digest)"
+
   dart fix --apply 2>&1 | tee "$LOG_DIR/dart-fix-$PASS.log"
   dart format lib test 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
+  AFTER_DIGEST="$(source_digest)"
 
   set +e
   flutter analyze --no-pub 2>&1 | tee "$LOG_DIR/flutter-analyze-$PASS.log"
   ANALYZE_CODE=${PIPESTATUS[0]}
   set -e
+
+  PASS_DURATION=$((SECONDS - PASS_START))
+  REPAIR_SECONDS=$((REPAIR_SECONDS + PASS_DURATION))
+  echo "- Pass $PASS duration: ${PASS_DURATION}s." >> "$SUMMARY"
 
   if [[ "$ANALYZE_CODE" -eq 0 ]]; then
     echo "- Static analysis: PASSED on pass $PASS." >> "$SUMMARY"
@@ -59,8 +82,14 @@ while [[ "$PASS" -le 3 ]]; do
   fi
 
   echo "- Static analysis: issues remain after pass $PASS (exit $ANALYZE_CODE)." >> "$SUMMARY"
+  if [[ "$BEFORE_DIGEST" == "$AFTER_DIGEST" ]]; then
+    echo "No Dart source changed during pass $PASS; stopping repeated analysis early."
+    echo "- Progressive stop: no source changes from safe fixes; repeated passes skipped." >> "$SUMMARY"
+    break
+  fi
   PASS=$((PASS + 1))
 done
+echo "- Total progressive repair/analyze time: ${REPAIR_SECONDS}s." >> "$SUMMARY"
 
 if [[ "$ANALYZE_CODE" -ne 0 ]]; then
   {
