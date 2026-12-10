@@ -51,6 +51,14 @@ void main() {
       (payload['hourly'] as Map)['time'] = ['bad'];
       expect(isValidOpenMeteoPayload(payload), isFalse);
 
+      final invalidHourlyDate = validPayload();
+      (invalidHourlyDate['hourly'] as Map)['time'] = ['not-a-real-date'];
+      expect(isValidOpenMeteoPayload(invalidHourlyDate), isFalse);
+
+      final invalidDailyDate = validPayload();
+      (invalidDailyDate['daily'] as Map)['time'] = ['2026-99-99'];
+      expect(isValidOpenMeteoPayload(invalidDailyDate), isFalse);
+
       final daily = validPayload();
       (daily['daily'] as Map)['temperature_2m_min'] = ['cold', 10];
       expect(isValidOpenMeteoPayload(daily), isFalse);
