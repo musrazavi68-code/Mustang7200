@@ -47,7 +47,7 @@ class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
     const SizedBox(height:7),const Text('آمار بازدید فقط برای مواردی نمایش داده می‌شود که خود منبع آن را ارائه کند؛ سایر خبرها بر اساس تازگی و علاقه‌مندی مرتب می‌شوند.',style:TextStyle(color:Color(0xFFB8D5F0),fontSize:10,height:1.4)),
    ]));
  }
- Widget _remoteCard(SportsMediaItem item)=>InkWell(onTap:(){newsService.recordCategoryInterest('ورزشی');_openUrl(item.url);},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
+ Widget _remoteCard(SportsMediaItem item)=>InkWell(onTap:()async{await newsService.recordCategoryInterest('ورزشی');await _openUrl(item.url);},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
   child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
    if(item.imageUrl!=null)Image.network(item.imageUrl!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_fallback(item.type))else _fallback(item.type),
    const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x11000000),Color(0xEE061326)]))),
