@@ -32,10 +32,11 @@ if [[ "$ANALYZE_CODE" -ne 0 ]]; then
 fi
 
 if [[ "$ANALYZE_CODE" -ne 0 ]]; then
-  echo "- Final static analysis: FAILED (build will continue to collect platform build diagnostics)." >> "$SUMMARY"
-else
-  echo "- Final static analysis: PASSED." >> "$SUMMARY"
+  echo "- Final static analysis: FAILED; stopping before release artifacts." >> "$SUMMARY"
+  echo "$ANALYZE_CODE" > /tmp/anio-analyze-exit-code
+  exit "$ANALYZE_CODE"
 fi
 
-# Persist the result for the workflow without hiding diagnostics.
+echo "- Final static analysis: PASSED." >> "$SUMMARY"
 echo "$ANALYZE_CODE" > /tmp/anio-analyze-exit-code
+dart format --output=none --set-exit-if-changed lib test
