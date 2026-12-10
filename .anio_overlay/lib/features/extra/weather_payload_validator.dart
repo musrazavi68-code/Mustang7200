@@ -1,3 +1,14 @@
+bool _isValidIsoTimestamp(Object? value) {
+  if (value is! String || DateTime.tryParse(value) == null) return false;
+  final match = RegExp(r'^(\\d{4})-(\\d{2})-(\\d{2})').firstMatch(value);
+  if (match == null) return false;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final date = DateTime(year, month, day);
+  return date.year == year && date.month == month && date.day == day;
+}
+
 /// Validates the parallel arrays returned by the Open-Meteo forecast API
 /// before the UI indexes them. A malformed/partial response is shown as an
 /// error state instead of crashing the weather screen.
@@ -30,7 +41,7 @@ bool isValidOpenMeteoPayload(Object? value) {
     if (times.any((time) =>
         time is! String ||
         time.length < minimumTimeLength ||
-        DateTime.tryParse(time) == null)) {
+        !_isValidIsoTimestamp(time))) {
       return false;
     }
     return lists.skip(1).every((list) => list.every((item) => item is num));
