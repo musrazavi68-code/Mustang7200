@@ -431,6 +431,7 @@ checks = {
     "Persian DOM extraction": "dom.Node node" in util.read_text(),
     "shared article image": "ArticleImage(" in news_page.read_text() and "ArticleImage(" in article_page.read_text(),
     "source-site media action": "تماشای ویدئو در سایت مرجع" in article_page.read_text(),
+    "full Varzesh3 article": "loadArticleText" in article_page.read_text() and "SportsDataService" in article_page.read_text(),
     "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
 }
 missing = [name for name, passed in checks.items() if not passed]
