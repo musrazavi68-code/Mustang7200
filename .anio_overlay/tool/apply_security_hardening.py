@@ -86,6 +86,21 @@ def main() -> None:
     )
     if count != 1:
         raise SystemExit("Security patch could not locate ProxyService.addSource()")
+    if "bool _isSecureSource(String value)" not in source:
+        helper = """  bool _isSecureSource(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+"""
+        source = source.replace("  Future<void> addSource(String url) async {", helper + "  Future<void> addSource(String url) async {", 1)
+    if "if (!_isSecureSource(src)) continue;" not in source:
+        source = source.replace(
+            "    for (final src in sources) {",
+            "    for (final src in sources) {\n      if (!_isSecureSource(src)) continue;",
+            1,
+        )
     source = source.replace("    await Prefs.setList('proxy_sources', sources);", "    await _saveSources();")
     if "if (!_isSecureSource(src)) continue;" not in source:
         source = source.replace(
