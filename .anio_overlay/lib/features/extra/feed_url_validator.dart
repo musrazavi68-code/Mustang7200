@@ -4,7 +4,7 @@ Uri? parseFeedUri(String raw) {
   if (uri == null ||
       !uri.hasAuthority ||
       uri.host.isEmpty ||
-      !const {'http', 'https'}.contains(uri.scheme.toLowerCase()) ||
+      uri.scheme.toLowerCase() != 'https' ||
       uri.userInfo.isNotEmpty) {
     return null;
   }
