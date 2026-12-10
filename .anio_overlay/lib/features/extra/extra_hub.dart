@@ -131,6 +131,43 @@ class _LudoPageState extends State<LudoPage> {
           ),
         ],
       );
+  Widget _board() => Center(
+        child: Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 5,
+          runSpacing: 5,
+          children: [
+            for (var cell = 1; cell <= 30; cell++)
+              Container(
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  color: cell % 5 == 0 ? const Color(0xFF254B70) : const Color(0xFF193653),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white24),
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Text('$cell', style: const TextStyle(color: Colors.white54, fontSize: 10)),
+                    if (red == cell || blue == cell)
+                      Align(
+                        alignment: red == cell && blue == cell ? Alignment.topCenter : Alignment.center,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (red == cell) const CircleAvatar(radius: 8, backgroundColor: Colors.redAccent),
+                            if (red == cell && blue == cell) const SizedBox(width: 2),
+                            if (blue == cell) const CircleAvatar(radius: 8, backgroundColor: Colors.lightBlueAccent),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -168,6 +205,8 @@ class _LudoPageState extends State<LudoPage> {
                   track('بازیکن قرمز', red, Colors.redAccent),
                   const SizedBox(height: 15),
                   track(ai ? 'هوش مصنوعی' : 'بازیکن آبی', blue, Colors.lightBlueAccent),
+                  const SizedBox(height: 14),
+                  _board(),
                   const SizedBox(height: 18),
                   Text('🎲 $dice', style: const TextStyle(color: Colors.white, fontSize: 34)),
                   FilledButton(
