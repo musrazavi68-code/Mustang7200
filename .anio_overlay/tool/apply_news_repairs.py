@@ -568,43 +568,9 @@ def _wrap_news_tile(source):
 news = _wrap_news_tile(news)
 news_page.write_text(news)
 
-# Use the same category frame on the assistant's inline search results.
+# The assistant preview is already framed in the overlay source.
 assistant = root / "lib" / "features" / "assistant" / "news_assistant_panel.dart"
-assistant_data = assistant.read_text()
-if "import '../news/news_category_style.dart';" not in assistant_data:
-    assistant_data = assistant_data.replace(
-        "import '../news/article_image.dart';",
-        "import '../news/article_image.dart';\nimport '../news/news_category_style.dart';",
-        1,
-    )
-# Frame each result preview without changing its tap target or card layout.
-if "NewsCategoryFrame(" not in assistant_data:
-    old_start = """              child: InkWell(
-                onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => ArticlePage(article))),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(padding: const EdgeInsets.all(8),"""
-    new_start = """              child: NewsCategoryFrame(
-                category: article.category.toString(),
-                title: article.title.toString(),
-                content: article.content.toString(),
-                feedId: article.feedId.toString(),
-                child: InkWell(
-                onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => ArticlePage(article))),
-                borderRadius: BorderRadius.circular(14),
-                child: Container(padding: const EdgeInsets.all(8),"""
-    if old_start not in assistant_data:
-        raise SystemExit("ANIO repair: assistant result card wrapper pattern not found")
-    assistant_data = assistant_data.replace(old_start, new_start, 1)
-    old_end = """                  ])),
-              )))"""
-    new_end = """                  ]))),
-              )))"""
-    if old_end not in assistant_data:
-        raise SystemExit("ANIO repair: assistant result card closing pattern not found")
-    assistant_data = assistant_data.replace(old_end, new_end, 1)
-assistant.write_text(assistant_data)
+
 
 category_checks = {
     "main news card category frame": "NewsCategoryFrame(" in news_page.read_text(),
