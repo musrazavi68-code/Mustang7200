@@ -78,3 +78,37 @@ The workflow evaluator now has a deterministic failure-triage helper:
 - does not rewrite semantic test expectations automatically and reports unresolved failures rather than masking them.
 
 The workflow concurrency group is unique per run and `cancel-in-progress: false`; active and queued builds are not cancelled by later commits. This evaluator is a safe deterministic repair/diagnosis layer, not an autonomous semantic code author: logic changes still require explicit review and regression tests.
+
+
+## ANIO progress ledger (2026-12-11)
+
+Percentages below are engineering estimates based on committed source, automated tests, and the latest successful Android CI run. They are not a claim of completed physical-device QA.
+
+| Feature / idea | Progress | Implemented and verified | Remaining for 100% |
+|---|---:|---|---|
+| ANIO Persian RTL dashboard and visual identity | 90% | Dashboard, branding, navy/light-blue visual system, assistant panel, trending and daily-content cards are in source | Visual review on compact/large/foldable devices; font scaling and screen-reader pass |
+| RSS ingestion and source management | 88% | Add/edit/remove, URL checks, duplicate prevention, favorites/pinning, bulk selection/edit/remove/import, parser tests | Full interaction walkthrough, persistence/restart and malformed real-feed tests on device |
+| Culture, art, jobs and video discovery | 78% | Portals/source links and shared source mapping with category regression tests | Portal empty/error states, publisher fallback walkthrough and live provider availability |
+| News media and offline reliability | 72% | Safe URL resolution, image fallback, Persian/Arabic normalization and related unit tests | Slow-network, offline cache restoration/retry and real publisher fixture matrix |
+| Ludo two-player and adaptive AI | 85% | Core board modes/skins and extracted movement rules; legal move, capture, safe-square, exact-finish and restart-related regression coverage | Full match simulations, adaptive-AI quality review, touch/layout/accessibility testing on devices |
+| Virtual piano | 70% | Two-octave playable UI, instrument palettes, local generated audio and lifecycle safeguards | Real-device latency, overlapping-note quality and background/foreground lifecycle tests |
+| Weather | 80% | Location selection, forecast models, attribution/disclaimer, payload validation, stale-response guard and retry UI | Live provider/network scenarios, refresh/error/stale UI verification on devices |
+| Responsive layout and accessibility | 55% | Breakpoint classification tests for compact, large, tablet and expanded widths | Actual visual checks, foldable transitions, text scaling, RTL semantics, contrast, focus order and touch targets |
+| Failure evaluator / safe repair | 95% | Known failure classifiers and self-tests; source fingerprint prevents futile unchanged retries; latest run 247 passed | Expand fixtures for unseen compiler/plugin failures; semantic fixes still require reviewed code changes |
+| Android build and APK integrity | 92% | Android build, package/label/version/SDK checks, zip alignment, signature verification and artifact upload passed in run 247 | Install/update and runtime smoke test on physical Android devices |
+| iOS / iPadOS / Web delivery | 0% in this Android phase | Explicitly outside current Android workflow; iOS job is paused | Separate platform implementation, responsive QA, signing and distribution workflows |
+
+### Current completion estimate
+
+- Android source implementation and CI regression gate: **about 84%**.
+- Private Android test-package readiness: **about 92%** (APK built and CI-verified; physical-device install/runtime is not yet confirmed).
+- Whole multi-platform product vision (Android + iOS/iPadOS + Web): **about 65%** because iOS/iPadOS and Web are not delivered in this phase.
+- Five QA tracks are **not 100% closed**; each still has the manual or integration checks listed above.
+
+### Latest CI evidence
+
+Run 247 on branch `anio-redesign-phase-1` completed successfully. Flutter tests: 41 passed; `flutter analyze`: no issues; format, Android APK build, APK alignment/signature/installability checks and artifact uploads passed. The uploaded APK artifact is named `Anio.apk`. It is a debug-signed private test build, not a public release. CI success does not establish physical-device, external-feed, offline, audio-latency or accessibility acceptance.
+
+### Definition of 100% completion
+
+A feature reaches 100% only after its automated tests pass, its manual/device checklist is recorded as passed on the target device classes, external dependencies are verified where relevant, and no known high-priority defects remain. iOS/iPadOS and Web require their own build and QA evidence before the whole product can be called complete.
