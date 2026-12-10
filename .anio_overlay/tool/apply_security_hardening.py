@@ -64,7 +64,7 @@ def main() -> None:
     new_load = """  Future<void> load() async {\n    final encryptedSources = await _secureStorage.read(key: _sourcesKey);\n    if (encryptedSources != null) {\n      try {\n        final decoded = jsonDecode(encryptedSources);\n        sources = decoded is List\n            ? decoded.whereType<String>().where(_isSecureSource).toList()\n            : <String>[];\n      } catch (_) {\n        sources = <String>[];\n      }\n    } else {\n      // One-time migration from plaintext SharedPreferences.\n      final legacy = await Prefs.getList('proxy_sources');\n      sources = (legacy ?? List<String>.of(kDefaultProxySources))\n          .where(_isSecureSource).toList();\n      await _saveSources();\n    }\n    // Remove any leftover plaintext source list after encrypted persistence.\n    await Prefs.remove('proxy_sources');\n\n    // One-time migration from the old plaintext proxies.json file.\n    final encryptedCache = await _store.read();\n    if (encryptedCache == null) {\n      final legacyCache = await _legacyStore.read();\n      if (legacyCache != null) await _store.write(legacyCache);\n    }\n    // Delete the old plaintext copy only after encrypted storage is readable.\n    if (await _store.read() != null) await _legacyStore.delete();\n  }\n\n  bool _isSecureSource(String value) {\n    final uri = Uri.tryParse(value);\n    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&\n        uri.userInfo.isEmpty;\n  }\n\n  Future<void> _saveSources() async {\n    await _secureStorage.write(key: _sourcesKey, value: jsonEncode(sources));\n  }"""
     if "_sourcesKey" not in source:
         source, count = re.subn(
-            r"  Future<void> load\\(\\) async \\{[\\s\\S]*?\\n  \\}",
+            r"  Future<void> load\(\) async \{[\s\S]*?\n  \}",
             new_load,
             source,
             count=1,
@@ -81,8 +81,8 @@ def main() -> None:
         raise SystemExit("Security patch could not locate ProxyService.addSource()")
     source = source.replace("    await Prefs.setList('proxy_sources', sources);", "    await _saveSources();")
     source = source.replace(
-        "    for (final src in sources) {\\n      try {\\n        final r =",
-        "    for (final src in sources) {\\n      try {\\n        if (!_isSecureSource(src)) continue;\\n        final r =",
+        "    for (final src in sources) {\n      try {\n        final r =",
+        "    for (final src in sources) {\n      try {\n        if (!_isSecureSource(src)) continue;\n        final r =",
         1,
     )
     proxy.write_text(source, encoding="utf-8")
