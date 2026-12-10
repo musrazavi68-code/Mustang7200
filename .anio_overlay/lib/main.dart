@@ -11,12 +11,25 @@ import 'features/games/game_center_page.dart';
 import 'features/ai/ai_summary_page.dart';
 import 'features/telegram/telegram_service.dart';
 
+Future<void> _initializeService(
+  String name,
+  Future<void> Function() initialize,
+) async {
+  try {
+    await initialize();
+  } catch (error, stackTrace) {
+    // A failed optional cache/service must not prevent the dashboard from opening.
+    debugPrint('ANIO startup: ' + name + ' initialization failed: ' + error.toString());
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await themeController.load();
-  await newsService.load();
-  await telegramService.load();
-  await proxyService.load();
+  await _initializeService('theme', themeController.load);
+  await _initializeService('news', newsService.load);
+  await _initializeService('telegram', telegramService.load);
+  await _initializeService('proxy', proxyService.load);
   runApp(const AnioApp());
 }
 
