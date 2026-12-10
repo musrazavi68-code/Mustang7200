@@ -456,7 +456,7 @@ checks = {
     "full Varzesh3 article": "loadArticleText" in article_page.read_text() and "SportsDataService" in article_page.read_text(),
     "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
     "Flutter test dependency": "flutter_test:" in pubspec.read_text(),
-    "news category taxonomy": "class NewsCategoryStyle" in (lib / "features" / "news" / "news_category_style.dart").read_text(),
+    "news category taxonomy": "class NewsCategoryStyle" in (lib / "news_category_style.dart").read_text(),
 }
 missing = [name for name, passed in checks.items() if not passed]
 if missing:
