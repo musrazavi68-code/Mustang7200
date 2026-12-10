@@ -194,7 +194,7 @@ jobs:
               print("::warning::ANIO signing secrets are not configured. This build will use an ephemeral debug key and cannot safely update a previously installed debug-signed build.")
           gradle = android / "app" / "build.gradle.kts"
           text = gradle.read_text()
-          if "keystorePropertiesFile" not in text:
+          if all(configured) and "keystorePropertiesFile" not in text:
               text = text.replace(
                   "plugins {",
                   "import java.util.Properties\n\nplugins {",
