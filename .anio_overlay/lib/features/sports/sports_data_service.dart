@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 const _api='https://web-api.varzesh3.com', _site='https://www.varzesh3.com';
 class SportsApiException implements Exception { final String message; const SportsApiException(this.message); @override String toString()=>message; }
@@ -30,7 +31,9 @@ class SportsDataService {
  Future<dynamic> _get(String path,{Map<String,String>? query}) async {
   final base=Uri.parse(_api);final parsed=Uri.parse(path);final uri=parsed.hasScheme?parsed:(base.resolve(path)).replace(queryParameters:query);
   try {
-   final r=await _client.get(uri,headers:const {'Accept':'application/json, text/plain, */*','Accept-Language':'fa-IR,fa;q=0.9,en;q=0.8','Origin':_site,'Referer':'$_site/'}).timeout(const Duration(seconds:18));
+   final headers=<String,String>{'Accept':'application/json, text/plain, */*','Accept-Language':'fa-IR,fa;q=0.9,en;q=0.8'};
+   if(!kIsWeb){headers['Origin']=_site;headers['Referer']='$_site/';}
+   final r=await _client.get(uri,headers:headers).timeout(const Duration(seconds:18));
    if(r.statusCode!=200)throw SportsApiException('سرویس ورزش سه پاسخ HTTP ${r.statusCode} داد.');
    return jsonDecode(utf8.decode(r.bodyBytes));
   } on SportsApiException { rethrow; } catch(e){throw SportsApiException('دریافت اطلاعات ورزشی ناموفق بود: $e');}
