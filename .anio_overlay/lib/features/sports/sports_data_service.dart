@@ -4,15 +4,15 @@ const _api='https://web-api.varzesh3.com', _site='https://www.varzesh3.com';
 class SportsApiException implements Exception { final String message; const SportsApiException(this.message); @override String toString()=>message; }
 class SportsLeague { final int id; final String name; const SportsLeague(this.id,this.name); }
 class SportsStandingRow {
- final int rank; final String name; final int? played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange;
+ final int rank; final String name; final int? teamId,played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange;
  final String form; final String? logoUrl,countryCode;
- const SportsStandingRow({required this.rank,required this.name,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange});
+ const SportsStandingRow({required this.rank,required this.name,this.teamId,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange});
  factory SportsStandingRow.fromJson(Map<String,dynamic> j,int fallback) {
   int? n(dynamic v)=>v is num?v.toInt():int.tryParse('$v');
   String? s(List<String> keys){for(final k in keys){final v=j[k];if(v is String&&v.trim().isNotEmpty)return v.trim();}return null;}
   final recent=j['recentMatches'];
   final form=recent is List?recent.map((e){final t=e is Map?e['resultType']:null;return t==1?'W':t==2?'L':t==3?'D':'';}).join():'';
-  return SportsStandingRow(rank:n(j['rank'])??fallback,name:s(['name','title','teamName'])??'تیم بدون نام',
+  return SportsStandingRow(rank:n(j['rank'])??fallback,teamId:n(j['id'])??n(j['teamId']),name:s(['name','title','teamName'])??'تیم بدون نام',
    played:n(j['played']),won:n(j['wins']),drawn:n(j['draws']),lost:n(j['losses']),goalsFor:n(j['goalFor']),goalsAgainst:n(j['goalAgainst']),
    goalDifference:n(j['goalDifference']),points:n(j['points']),form:form,logoUrl:s(['logoUrl','logo','imageUrl','image']),
    countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']));
