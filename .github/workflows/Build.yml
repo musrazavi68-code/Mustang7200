@@ -481,25 +481,25 @@ jobs:
         if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          # GitHub-hosted runners may not expose KVM; explicitly allow QEMU TCG.
+          # Permit software emulation on runners without hardware virtualization.
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          api-level: 35
+          api-level: 30
           arch: x86_64
           profile: pixel_2
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           script: |
+            set -eu
             adb install -r src/mustang720/build/app/outputs/flutter-apk/Anio.apk
             adb shell am force-stop com.anio.app
             adb shell monkey -p com.anio.app 1
-            sleep 12
-            adb shell pidof com.anio.app
-            if adb logcat -d -s AndroidRuntime:E | grep -q 'FATAL EXCEPTION'; then
-              echo "::error::ANIO crashed during Android emulator startup."
-              adb logcat -d -s AndroidRuntime:E
-              exit 1
-            fi
-            echo "ANIO installed and remained running after launch."
+            sleep 30
+            ANIO_PID="$(adb shell pidof com.anio.app | tr -d '\r')"
+            test -n "$ANIO_PID" || { echo "::error::ANIO process is not running after launch."; exit 1; }
+            adb logcat -d -s AndroidRuntime:E > "$RUNNER_TEMP/anio-android-runtime.log"
+            if grep -q 'FATAL EXCEPTION' "$RUNNER_TEMP/anio-android-runtime.log"; then echo "::error::ANIO crashed during Android emulator startup."; cat "$RUNNER_TEMP/anio-android-runtime.log"; exit 1; fi
+            echo "ANIO installed and remained running after launch (PID: $ANIO_PID)."
 
       - uses: actions/upload-artifact@v7
         if: always() && steps.apk.outcome == 'success' && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
