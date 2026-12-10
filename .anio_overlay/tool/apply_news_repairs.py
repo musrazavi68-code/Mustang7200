@@ -463,17 +463,146 @@ if missing:
 
 print("ANIO news, media, Persian extraction and personalization repairs verified")
 
-# Temporary source inspection for the category-frame implementation.
-for label, path in (("NEWS_PAGE", news_page), ("ARTICLE_PAGE", article_page), ("NEWS_SERVICE", service)):
-    lines = path.read_text().splitlines()
-    print(f"ANIO_SOURCE_{label}_BEGIN")
-    hits = [i for i, line in enumerate(lines) if any(token in line for token in (
-        "BoxDecoration", "Widget _tile", "Widget build(", "kDefaultFeeds",
-        "category:", "borderRadius:", "Card(",
-    ))]
-    selected = set()
-    for i in hits:
-        selected.update(range(max(0, i - 5), min(len(lines), i + 12)))
-    for i in sorted(selected):
-        print(f"{i + 1}: {lines[i]}")
-    print(f"ANIO_SOURCE_{label}_END")
+# Category-aware one-pixel frames for the main news list.
+category_import = "import 'news_category_style.dart';"
+if category_import not in news:
+    anchor = "import 'article_image.dart';"
+    if anchor in news:
+        news = news.replace(anchor, anchor + "\\n" + category_import, 1)
+    else:
+        first_import = news.find("import ")
+        if first_import < 0:
+            raise SystemExit("ANIO repair: news page import section not found")
+        line_end = news.find("\\n", first_import)
+        news = news[:line_end + 1] + category_import + "\\n" + news[line_end + 1:]
+
+def _statement_end(source, start):
+    paren = bracket = brace = 0
+    quote = None
+    triple = False
+    escaped = False
+    i = start
+    while i < len(source):
+        ch = source[i]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\\\":
+                escaped = True
+            elif triple and source.startswith(quote * 3, i):
+                quote = None
+                triple = False
+                i += 2
+            elif not triple and ch == quote:
+                quote = None
+        else:
+            if ch in ("'", '"'):
+                quote = ch
+                triple = source.startswith(ch * 3, i)
+                if triple:
+                    i += 2
+            elif ch == '(':
+                paren += 1
+            elif ch == ')':
+                paren -= 1
+            elif ch == '[':
+                bracket += 1
+            elif ch == ']':
+                bracket -= 1
+            elif ch == '{':
+                brace += 1
+            elif ch == '}':
+                brace -= 1
+            elif ch == ';' and paren == 0 and bracket == 0 and brace == 0:
+                return i
+        i += 1
+    return -1
+
+def _wrap_news_tile(source):
+    if "NewsCategoryFrame(" in source:
+        return source
+    import re
+    match = re.search(r"Widget\\s+_tile\\s*\\(([^)]*)\\)\\s*(=>|\\{)", source)
+    if not match:
+        raise SystemExit("ANIO repair: expected news card builder Widget _tile(...) not found")
+    signature = match.group(1)
+    parameter = re.search(r"(?:required\\s+)?(?:[A-Za-z_]\\w*(?:<[^>]+>)?\\??)\\s+([A-Za-z_]\\w*)", signature)
+    if not parameter:
+        raise SystemExit("ANIO repair: could not identify article parameter in _tile")
+    article_var = parameter.group(1)
+    if match.group(2) == "=>":
+        expression_start = match.end()
+        while expression_start < len(source) and source[expression_start].isspace():
+            expression_start += 1
+        expression_end = _statement_end(source, expression_start)
+        if expression_end < 0:
+            raise SystemExit("ANIO repair: could not locate end of _tile expression")
+        expression = source[expression_start:expression_end].strip()
+        wrapped = (
+            "NewsCategoryFrame(category: " + article_var + ".category.toString(), "
+            "title: " + article_var + ".title.toString(), "
+            "content: " + article_var + ".content.toString(), "
+            "feedId: " + article_var + ".feedId.toString(), "
+            "child: (" + expression + "))"
+        )
+        return source[:expression_start] + wrapped + source[expression_end:]
+    body_start = match.end()
+    return_match = re.search(r"\\breturn\\s+", source[body_start:])
+    if not return_match:
+        raise SystemExit("ANIO repair: _tile block has no return statement")
+    expression_start = body_start + return_match.end()
+    expression_end = _statement_end(source, expression_start)
+    if expression_end < 0:
+        raise SystemExit("ANIO repair: could not locate _tile return expression end")
+    expression = source[expression_start:expression_end].strip()
+    wrapped = (
+        "NewsCategoryFrame(category: " + article_var + ".category.toString(), "
+        "title: " + article_var + ".title.toString(), "
+        "content: " + article_var + ".content.toString(), "
+        "feedId: " + article_var + ".feedId.toString(), "
+        "child: (" + expression + "))"
+    )
+    return source[:expression_start] + wrapped + source[expression_end:]
+
+news = _wrap_news_tile(news)
+news_page.write_text(news)
+
+# Use the same category frame on the assistant's inline search results.
+assistant = root / "lib" / "features" / "assistant" / "news_assistant_panel.dart"
+assistant_data = assistant.read_text()
+if "import '../news/news_category_style.dart';" not in assistant_data:
+    assistant_data = assistant_data.replace(
+        "import '../news/article_image.dart';",
+        "import '../news/article_image.dart';\\nimport '../news/news_category_style.dart';",
+        1,
+    )
+# Frame each result preview without changing its tap target or card layout.
+if "NewsCategoryFrame(" not in assistant_data:
+    old_start = """              child: InkWell(
+                onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ArticlePage(article))),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(padding: const EdgeInsets.all(8),"""
+    new_start = """              child: NewsCategoryFrame(
+                category: article.category.toString(),
+                title: article.title.toString(),
+                content: article.content.toString(),
+                feedId: article.feedId.toString(),
+                child: InkWell(
+                onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ArticlePage(article))),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(padding: const EdgeInsets.all(8),"""
+    if old_start not in assistant_data:
+        raise SystemExit("ANIO repair: assistant result card wrapper pattern not found")
+    assistant_data = assistant_data.replace(old_start, new_start, 1)
+    old_end = """                  ])),
+              )))"""
+    new_end = """                  ]))),
+              )))"""
+    if old_end not in assistant_data:
+        raise SystemExit("ANIO repair: assistant result card closing pattern not found")
+    assistant_data = assistant_data.replace(old_end, new_end, 1)
+assistant.write_text(assistant_data)
+
+print("ANIO category-aware news frames applied")
