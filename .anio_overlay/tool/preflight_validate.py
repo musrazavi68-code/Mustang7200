@@ -65,7 +65,7 @@ def main() -> None:
     # This catches overlay/archive mismatches that a file-presence check misses.
     dart_files = sorted((PROJECT / "lib").rglob("*.dart"))
     missing_imports = []
-    import_pattern = re.compile(r"""(?m)^\\s*(?:import|export|part)\\s+['"]([^'"]+)['"]""")
+    import_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""")
     for dart_file in dart_files:
         source = dart_file.read_text(encoding="utf-8")
         for match in import_pattern.finditer(source):
