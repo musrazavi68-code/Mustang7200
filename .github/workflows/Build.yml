@@ -489,45 +489,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            set -eu
-            mkdir -p "$RUNNER_TEMP"
-            # Always preserve device logs, including when install/launch exits early.
-            capture_anio_logs() {
-              status=$?
-              adb logcat -d -v threadtime > "$RUNNER_TEMP/anio-full-logcat.log" 2>&1 || true
-              adb logcat -d -s AndroidRuntime:E flutter:I ActivityTaskManager:E PackageManager:E > "$RUNNER_TEMP/anio-startup-diagnostics.log" 2>&1 || true
-              echo "ANIO emulator diagnostic capture finished (script exit: $status)."
-              return 0
-            }
-            trap capture_anio_logs EXIT
-            APK=src/mustang720/build/app/outputs/flutter-apk/Anio.apk
-            echo "=== Emulator device compatibility ==="
-            adb shell getprop ro.build.version.sdk
-            adb shell getprop ro.product.cpu.abi
-            adb shell getprop ro.product.cpu.abilist
-            echo "=== APK native ABI contents ==="
-            unzip -l "$APK" | grep -E 'lib/[^/]+/[^/]+\.so' || true
-            echo "=== Install APK ==="
-            adb install -r "$APK"
-            adb shell dumpsys package com.anio.app | grep -E 'versionName|versionCode|primaryCpuAbi|secondaryCpuAbi|pkgFlags' || true
-            adb logcat -c
-            adb shell am force-stop com.anio.app
-            echo "=== Resolve and launch application activity ==="
-            adb shell cmd package resolve-activity --brief com.anio.app || true
-            adb shell monkey -p com.anio.app 1 || true
-            sleep 20
-            adb logcat -d -v threadtime > "$RUNNER_TEMP/anio-full-logcat.log"
-            adb logcat -d -s AndroidRuntime:E flutter:I ActivityTaskManager:E PackageManager:E > "$RUNNER_TEMP/anio-startup-diagnostics.log"
-            echo "=== ANIO startup diagnostics ==="
-            cat "$RUNNER_TEMP/anio-startup-diagnostics.log"
-            ANIO_PID="$(adb shell pidof com.anio.app | tr -d '\r' || true)"
-            if [ -z "$ANIO_PID" ]; then
-              echo "::error::ANIO installed but its process did not remain alive. Crash and activity diagnostics follow."
-              grep -Ei -C 4 'FATAL EXCEPTION|AndroidRuntime|com\.anio\.app|INSTALL_FAILED|Unable to|Exception|SIG[A-Z]+' "$RUNNER_TEMP/anio-full-logcat.log" | tail -n 240 || true
-              exit 1
-            fi
-            echo "ANIO installed and remained running after launch (PID: $ANIO_PID)."
+          script: bash .github/scripts/anio-emulator-smoke-test.sh
 
       - name: Upload ANIO emulator diagnostics
         if: always()
