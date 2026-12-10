@@ -205,10 +205,7 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
   List<int> get active => turn == 0 ? red : blue;
   List<int> get opponent => turn == 0 ? blue : red;
   int get startOffset => turn == 0 ? 0 : 26;
-  List<int> legal(int roll, List<int> pawns) => [
-    for (var i=0;i<4;i++)
-      if ((pawns[i] == -1 && roll == 6) || (pawns[i] >= 0 && pawns[i] < finish && pawns[i] + roll <= finish)) i,
-  ];
+  List<int> legal(int roll, List<int> pawns) => legalLudoPawnIndices(pawns, roll, finish: finish);
 
   Future<void> rollDice() async {
     if (busy || rolled || won || (widget.vsRobot && turn == 1)) return;
@@ -277,12 +274,14 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
       pawns[index] = next;
       if (next < 52) {
         final landing = (startOffset + next) % 52;
-        if (!safeSquares.contains(landing)) {
-          for (var j=0;j<4;j++) {
-            final other = opponent[j];
-            final otherGlobal = ( (turn == 0 ? 26 : 0) + other) % 52;
-            if (other >= 0 && other < 52 && otherGlobal == landing) opponent[j] = -1;
-          }
+        final captured = ludoCaptureTargets(
+          opponentProgress: opponent,
+          landingSquare: landing,
+          opponentStartOffset: turn == 0 ? 26 : 0,
+          safeSquares: safeSquares.toSet(),
+        );
+        for (final capturedIndex in captured) {
+          opponent[capturedIndex] = -1;
         }
       }
       rolled = false;
