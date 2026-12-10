@@ -76,8 +76,8 @@ class _LudoPageState extends State<LudoPage> {
     if(busy||red>=30||blue>=30)return;
     setState(()=>busy=true); await Future.delayed(const Duration(milliseconds:300));
     final n=rng.nextInt(6)+1;
-    setState(()=>{dice=n,if(turn==0)red=min(30,red+n) else blue=min(30,blue+n),if(n!=6)turn=1-turn,busy=false});
-    if(ai&&turn==1&&red<30&&blue<30){await Future.delayed(const Duration(milliseconds:600));final x=rng.nextInt(6)+1;if(mounted)setState(()=>{dice=x,blue=min(30,blue+x),if(x!=6)turn=0});}
+    setState(() { dice=n; if(turn==0){red=min(30,red+n);}else{blue=min(30,blue+n);} if(n!=6)turn=1-turn; busy=false; });
+    if(ai&&turn==1&&red<30&&blue<30){await Future.delayed(const Duration(milliseconds:600));final x=rng.nextInt(6)+1;if(mounted)setState(() { dice=x; blue=min(30,blue+x); if(x!=6)turn=0; });}
   }
   Widget track(String name,int v,Color color)=>Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text('$name  $v/30',style:const TextStyle(color:Colors.white)),const SizedBox(height:6),LinearProgressIndicator(value:v/30,minHeight:16,color:color,backgroundColor:Colors.white12)]);
   @override Widget build(BuildContext context)=>Scaffold(appBar:AppBar(title:const Text('منچ دونفره')),body:ListView(padding:const EdgeInsets.all(16),children:[
@@ -88,7 +88,7 @@ class _LudoPageState extends State<LudoPage> {
       const SizedBox(height:18),Text('🎲 $dice',style:const TextStyle(color:Colors.white,fontSize:34)),
       FilledButton(onPressed:busy||red>=30||blue>=30?null:roll,child:const Text('پرتاب تاس')),
       if(red>=30||blue>=30)Text(red>=30?'قرمز برنده شد!':'آبی برنده شد!',style:const TextStyle(color:Colors.amber,fontWeight:FontWeight.bold)),
-      TextButton(onPressed:()=>setState(()=>{red=0,blue=0,turn=0,dice=1}),child:const Text('شروع دوباره',style:TextStyle(color:Colors.white))),
+      TextButton(onPressed:()=>setState(() { red=0; blue=0; turn=0; dice=1; }),child:const Text('شروع دوباره',style:TextStyle(color:Colors.white))),
     ])),
     const Text('نمونه اولیه قابل‌بازی با مسیر امتیازی ۳۰ خانه‌ای؛ قوانین کامل تخته منچ، چهار مهره و برخورد مهره‌ها هنوز تکمیل نشده است.',style:TextStyle(color:Colors.grey,fontSize:11)),
   ]));
