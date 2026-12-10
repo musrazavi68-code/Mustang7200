@@ -16,6 +16,7 @@ import '../sports/sports_hub_page.dart';
 import '../telegram/telegram_page.dart';
 import 'feed_url_validator.dart';
 import 'feed_manager_logic.dart';
+import 'portal_source_mapping.dart';
 import 'ludo_rules.dart';
 import 'weather_payload_validator.dart';
 
@@ -722,20 +723,11 @@ class _PortalPageState extends State<PortalPage> {
     ];
   }
 
-  bool _matches(dynamic article) {
-    final category = (article.category as String).toLowerCase();
-    final feed = (article.feedId as String).toLowerCase();
-    if (widget.kind == 'art') {
-      return category.contains('هنر') || feed.contains('roozrang') ||
-          feed.contains('artymag') || feed.contains('irancartoon');
-    }
-    if (widget.kind == 'jobs') {
-      return category.contains('استخدام') || feed.contains('iranestekhdam');
-    }
-    return category.contains('فناوری') || category.contains('آموزشی') ||
-        feed.contains('zoom') || feed.contains('farnet') ||
-        feed.contains('gadget') || feed.contains('ted');
-  }
+  bool _matches(dynamic article) => matchesAnioPortal(
+    kind: widget.kind,
+    category: article.category.toString(),
+    sourceId: article.feedId.toString(),
+  );
 
   Future<void> _refresh() async {
     if (refreshing) return;
@@ -754,16 +746,11 @@ class _PortalPageState extends State<PortalPage> {
           listenable: newsService,
           builder: (context, _) {
             final articles = newsService.sorted(newsService.articles.where(_matches).toList());
-            final relevantFeeds = newsService.feeds.where((feed) {
-              final id = feed.id.toLowerCase();
-              final category = feed.category.toLowerCase();
-              if (widget.kind == 'art') {
-                return category.contains('هنر') || id.contains('roozrang') || id.contains('artymag') || id.contains('farsshowcase');
-              }
-              if (widget.kind == 'jobs') return category.contains('استخدام') || id.contains('iranestekhdam');
-              return category.contains('فناوری') || category.contains('آموزشی') ||
-                  id.contains('zoom') || id.contains('farnet') || id.contains('gadget') || id.contains('ted');
-            }).toList();
+            final relevantFeeds = newsService.feeds.where((feed) => matchesAnioPortal(
+              kind: widget.kind,
+              category: feed.category,
+              sourceId: feed.id,
+            )).toList();
             final failedFeeds = relevantFeeds.where((feed) => newsService.feedErrors.containsKey(feed.id)).toList();
             return ListView(
               padding: const EdgeInsets.all(16),
