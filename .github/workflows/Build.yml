@@ -257,6 +257,25 @@ jobs:
           path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
           if-no-files-found: error
 
+      - name: Package extracted Android source for audit
+        if: success()
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/anio-source-audit"
+          tar -czf "$RUNNER_TEMP/anio-source-audit/ANIO-Android-Source-Audit.tar.gz" \
+            --exclude='build' --exclude='.dart_tool' --exclude='.git' \
+            --exclude='ios' --exclude='web' --exclude='macos' --exclude='windows' --exclude='linux' \
+            -C src/mustang720 .
+
+      - name: Upload extracted Android source audit snapshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ANIO-Android-Source-Audit
+          path: ${{ runner.temp }}/anio-source-audit/ANIO-Android-Source-Audit.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Publish source verification details
         if: always()
         working-directory: .
