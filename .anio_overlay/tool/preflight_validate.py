@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 import os
+import subprocess
 
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parent.parent
@@ -27,6 +28,7 @@ REQUIRED = {
     "category tests": PROJECT / "test" / "news_category_style_test.dart",
     "responsive tests": PROJECT / "test" / "responsive_test.dart",
     "automatic repair script": PROJECT / "tool" / "auto_repair.sh",
+    "security hardening script": PROJECT / "tool" / "apply_security_hardening.py",
     "news repair script": PROJECT / "tool" / "apply_news_repairs.py",
 }
 
@@ -40,15 +42,26 @@ def main() -> None:
     if missing:
         fail("missing required project files: " + ", ".join(missing))
 
+    # Apply security transformations before dependency resolution and build.
+    subprocess.run([sys.executable, str(PROJECT / "tool" / "apply_security_hardening.py")], check=True)
+
     manifest = (PROJECT / "pubspec.yaml").read_text(encoding="utf-8")
     classifier = (PROJECT / "lib/features/news/news_category_style.dart").read_text(encoding="utf-8")
     news_page = (PROJECT / "lib/features/news/news_page.dart").read_text(encoding="utf-8")
     assistant = (PROJECT / "lib/features/assistant/news_assistant_panel.dart").read_text(encoding="utf-8")
+    proxy = (PROJECT / "lib/features/connect/proxy_service.dart").read_text(encoding="utf-8")
+    store = (PROJECT / "lib/core/store.dart").read_text(encoding="utf-8")
     category_tests = (PROJECT / "test/news_category_style_test.dart").read_text(encoding="utf-8")
     repair = (PROJECT / "tool/apply_news_repairs.py").read_text(encoding="utf-8")
 
     checks = {
         "Flutter test dependency declared": bool(re.search(r"(?m)^\s*flutter_test:\s*$", manifest)),
+        "Android Keystore-backed secure storage dependency": "flutter_secure_storage:" in manifest,
+        "proxy cache uses encrypted storage": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
+        "proxy source URLs use encrypted storage": "_saveSources()" in proxy and "_sourcesKey" in proxy,
+        "plaintext proxy cache migration is present": "_legacyStore.delete()" in proxy,
+        "cleartext proxy URLs are rejected": "uri.scheme == 'https'" in proxy,
+        "secure JSON vault is implemented": "class SecureJsonStore" in store,
         "category resolver present": "forArticle(" in classifier and "class NewsCategoryStyle" in classifier,
         "safe whole-phrase matching present": "_containsPhrase" in classifier,
         "main news cards use category frame": "NewsCategoryFrame(" in news_page,
@@ -102,6 +115,9 @@ def main() -> None:
         "- Required source/test files: present",
         "- News list and assistant frame integration: present",
         "- Category regression tests: present",
+        "- Proxy secrets and source URLs: Android Keystore-backed encrypted storage",
+        "- Legacy plaintext proxy cache: one-time migration and cleanup",
+        "- Proxy source transport: HTTPS only",
         "- Relative Dart imports/exports/parts: resolved",
         "- Duplicate-path regression: not detected",
     ]
