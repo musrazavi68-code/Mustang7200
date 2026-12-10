@@ -65,6 +65,24 @@ void main() {
     service.dispose();
   });
 
+  test('volleyball and basketball standings fields are parsed only when supplied', () {
+    final volleyball = SportsStandingRow.fromJson({
+      'rank': 2, 'name': 'تیم والیبال', 'played': 8, 'wins': 6, 'losses': 2,
+      'setsWon': 20, 'setsLost': 9, 'points': 18,
+    }, 1);
+    expect(volleyball.setsWon, 20);
+    expect(volleyball.setsLost, 9);
+    expect(volleyball.drawn, isNull);
+
+    final basketball = SportsStandingRow.fromJson({
+      'rank': 3, 'name': 'تیم بسکتبال', 'played': 9, 'wins': 5, 'losses': 4,
+      'pointsScored': 710, 'pointsConceded': 680, 'points': 14,
+    }, 1);
+    expect(basketball.totalPointsScored, 710);
+    expect(basketball.totalPointsConceded, 680);
+    expect(basketball.goalDifference, isNull);
+  });
+
   test('most-read stories and video cards retain source URLs and view labels', () async {
     final client = MockClient((request) async {
       if (request.url.path == '/v1.0/news/archive/most-visited') {
