@@ -378,13 +378,12 @@ if "final SportsDataService _sports" not in article:
         callback_end = article.find("});", interest_idx)
         if callback_end < 0:
             raise SystemExit("ANIO repair: article interest callback end not found")
-        article = article[:callback_end + 3] + "\\n    _loadVarzesh3Body();" + article[callback_end + 3:]
-    build_marker = "  @override\\n  Widget build(BuildContext context) {"
+        article = article[:callback_end + 3] + "\n    _loadVarzesh3Body();" + article[callback_end + 3:]
     remote_method = r'''
   Future<void> _loadVarzesh3Body() async {
     final article = widget.article;
     if (article.feedId != 'varzesh3') return;
-    final match = RegExp(r'/news/(\\d+)').firstMatch(article.link);
+    final match = RegExp(r'/news/(\d+)').firstMatch(article.link);
     if (match == null) return;
     setState(() => _loadingVarzesh3Body = true);
     try {
@@ -425,7 +424,7 @@ if "final SportsDataService _sports" not in article:
     )
     article = article.replace(
         "          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
-        "          if (_loadingVarzesh3Body) const LinearProgressIndicator(),\\n          if (_varzesh3Error != null && _varzesh3Body == null) const Text('دریافت متن کامل از ورزش سه ممکن نشد؛ متن RSS نمایش داده می‌شود.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),\\n          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
+        "          if (_loadingVarzesh3Body) const LinearProgressIndicator(),\n          if (_varzesh3Error != null && _varzesh3Body == null) const Text('دریافت متن کامل از ورزش سه ممکن نشد؛ متن RSS نمایش داده می‌شود.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),\n          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
         1,
     )
 article_page.write_text(article)
