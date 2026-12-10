@@ -170,8 +170,17 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
   List<int> red = [-1,-1,-1,-1];
   List<int> blue = [-1,-1,-1,-1];
   int turn = 0, dice = 1;
+  int boardSkin = 0;
   bool rolled = false, busy = false, won = false;
   String? status;
+
+  static const List<String> skinNames = ['سنگی', 'چوبی', 'شیشه‌ای', 'فلزی'];
+  static const List<Color> skinBases = [
+    Color(0xFF0B1E33), Color(0xFF382719), Color(0xFF173B52), Color(0xFF252D38),
+  ];
+  static const List<Color> skinTracks = [
+    Color(0xFF315474), Color(0xFF80552F), Color(0xFF4B8298), Color(0xFF65717E),
+  ];
 
   List<int> get active => turn == 0 ? red : blue;
   List<int> get opponent => turn == 0 ? blue : red;
@@ -206,12 +215,21 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
       setState(() { status = 'روبات حرکت مجاز ندارد.'; rolled = false; turn = 0; busy = false; });
       return;
     }
-    var choice = moves.first, best = -999;
+    var choice = moves.first, best = -99999;
+    final redProgress = red.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+    final blueProgress = blue.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+    final isBehind = blueProgress + 10 < redProgress;
     for (final i in moves) {
       final next = blue[i] == -1 ? 0 : blue[i] + dice;
       final global = (26 + next) % 52;
-      final capture = !safeSquares.contains(global) && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
-      final score = (capture ? 100 : 0) + next;
+      final safe = safeSquares.contains(global) || next >= 52;
+      final capture = !safe && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
+      final exposed = !safe && red.any((p) => p >= 0 && p < 52 && ((p - global + 52) % 52) <= 6);
+      // Adaptive policy: when behind, prioritize tactical captures; when ahead,
+      // favor safe progress and avoid squares the opponent can threaten soon.
+      final score = (capture ? (isBehind ? 220 : 150) : 0) +
+          (safe ? 28 : 0) + next * (isBehind ? 2 : 3) -
+          (exposed && !capture ? (isBehind ? 12 : 55) : 0);
       if (score > best) { best = score; choice = i; }
     }
     await Future.delayed(const Duration(milliseconds: 300));
@@ -274,9 +292,9 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
       final homeRed=homes[0].indexWhere((p)=>p[0]==x&&p[1]==y);
       final homeBlue=homes[1].indexWhere((p)=>p[0]==x&&p[1]==y);
       Color? fill;
-      if(trackIndex>=0) fill=const Color(0xFF315474);
+      if(trackIndex>=0) fill=skinTracks[boardSkin];
       if(homeRed>=0) fill=Colors.red.withOpacity(.22);
-      if(homeBlue>=0) fill=Colors.lightBlue.withOpacity(.22);
+      if(homeBlue>=0) fill=Colors.lightBlue.withOpacity(boardSkin == 2 ? .34 : .22);
       final occupants=<Widget>[];
       for(var player=0;player<2;player++) {
         final ps=player==0?red:blue;
@@ -294,12 +312,12 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
       }
       cells.add(Positioned(left:x*cell,top:y*cell,width:cell,height:cell,child:Container(
         margin:const EdgeInsets.all(1),
-        decoration:BoxDecoration(color:fill??const Color(0xFF122B45),borderRadius:BorderRadius.circular(4),border:Border.all(color:Colors.white10)),
+        decoration:BoxDecoration(color:fill??skinBases[boardSkin],borderRadius:BorderRadius.circular(4),border:Border.all(color:boardSkin == 2 ? Colors.white24 : Colors.white10)),
         child:occupants.isEmpty?(trackIndex>=0?Center(child:Text('${trackIndex+1}',style:const TextStyle(color:Colors.white24,fontSize:7))):null)
           :Stack(children:[for(var i=0;i<occupants.length;i++)Positioned.fill(child:Padding(padding:EdgeInsets.all(i*1.5),child:occupants[i]))]),
       )));
     }
-    return Container(decoration:BoxDecoration(color:const Color(0xFF0B1E33),borderRadius:BorderRadius.circular(14),border:Border.all(color:const Color(0xFF76CFFF),width:2)),child:Stack(children:cells));
+    return Container(decoration:BoxDecoration(color:skinBases[boardSkin],borderRadius:BorderRadius.circular(14),border:Border.all(color:const Color(0xFF76CFFF),width:2),boxShadow:boardSkin == 2 ? const [BoxShadow(color:Colors.lightBlueAccent,blurRadius:12)] : null),child:Stack(children:cells));
   }));
 
   @override
@@ -310,6 +328,13 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
         Expanded(child:Text('🔴 شما  ${red.where((p)=>p==57).length}/4',style:const TextStyle(fontWeight:FontWeight.w900))),
         Expanded(child:Text('🔵 ${widget.vsRobot?'روبات':'بازیکن دوم'}  ${blue.where((p)=>p==57).length}/4',textAlign:TextAlign.end,style:const TextStyle(fontWeight:FontWeight.w900))),
       ]),
+      const SizedBox(height:10),
+      Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+        for(var i=0;i<skinNames.length;i++) ChoiceChip(
+          label:Text(skinNames[i]), selected:boardSkin==i,
+          onSelected:(_)=>setState(()=>boardSkin=i),
+        ),
+      ]),
       const SizedBox(height:10),board(),const SizedBox(height:14),
       Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(18)),child:Column(children:[
         Text(won?(turn==0?'قرمز برنده شد!':'آبی برنده شد!'):'نوبت ${turn==0?'قرمز':'آبی'}',style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900)),
@@ -318,7 +343,7 @@ class _LudoMatchPageState extends State<LudoMatchPage> {
         FilledButton(onPressed:busy||won||rolled||(widget.vsRobot&&turn==1)?null:rollDice,child:Text(busy?'در حال حرکت...':'پرتاب تاس')),
         if(rolled)const Text('مهره روشن را انتخاب کن؛ برای خروج از خانه عدد ۶ لازم است.',style:TextStyle(color:Colors.white70,fontSize:11)),
       ])),
-      const Padding(padding:EdgeInsets.only(top:8),child:Text('قواعد: چهار مهره برای هر بازیکن، خروج با ۶، خانه امن، زدن مهره حریف و رسیدن دقیق به خانه پایانی. حریف روبات به‌صورت خودکار نوبت می‌گیرد.',style:TextStyle(color:Colors.grey,fontSize:11,height:1.6))),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('قواعد: چهار مهره برای هر بازیکن، خروج با ۶، خانه امن، زدن مهره حریف و رسیدن دقیق به خانه پایانی. روبات با توجه به فاصله امتیازی و خطر مهره‌ها، تاکتیک خود را تغییر می‌دهد. پوسته صفحه را از سنگی، چوبی، شیشه‌ای و فلزی انتخاب کن.',style:TextStyle(color:Colors.grey,fontSize:11,height:1.6))),
     ]),
   );
 }
