@@ -189,7 +189,7 @@ jobs:
               (android / "key.properties").write_text(props)
               print("Persistent ANIO upload signing key configured.")
           else:
-              print("::warning::ANIO signing secrets are not configured. This build will use an ephemeral debug key and cannot safely update a previously installed debug-signed build.")
+              raise SystemExit("ANIO RELEASE BLOCKED: persistent release signing is mandatory. Configure all four ANIO signing repository secrets; debug-signed APKs are never produced.")
           gradle = android / "app" / "build.gradle.kts"
           text = gradle.read_text()
           if all(configured) and "keystorePropertiesFile" not in text:
@@ -237,11 +237,8 @@ jobs:
                   raise SystemExit("Could not locate generated release debug-signing block.")
               gradle.write_text(text)
           PY
-          if [[ -f android/key.properties ]]; then
-            echo "- APK signing: persistent ANIO upload key" >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "- APK signing: ephemeral debug key (development only; not update-safe)" >> "$GITHUB_STEP_SUMMARY"
-          fi
+          test -f android/key.properties
+          echo "- APK signing: persistent ANIO upload key (mandatory)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set ANIO Android display name
         run: |
@@ -322,7 +319,7 @@ jobs:
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
       - name: Verify Android APK installability
-        if: always()
+        if: success()
         env:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
@@ -346,8 +343,8 @@ jobs:
               [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "::error::APK signer does not match the persistent ANIO upload key."; exit 1; }
               echo "- Persistent signing certificate: verified" >> "$GITHUB_STEP_SUMMARY"
             else
-              echo "::warning::APK is debug-signed and is not suitable for update continuity."
-              echo "- Persistent signing certificate: not configured (debug-only build)" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::Release APK is missing persistent ANIO signing configuration."
+              exit 1
             fi
             "$AAPT" dump badging "$APK" | tee apk-badging.txt
             "$AAPT" dump permissions "$APK" | tee apk-permissions.txt
