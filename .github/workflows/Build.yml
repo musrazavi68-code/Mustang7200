@@ -323,6 +323,9 @@ jobs:
 
       - name: Verify Android APK installability
         if: always()
+        env:
+          ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
+          ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
         run: |
           APK_OK=false
           APK=build/app/outputs/flutter-apk/app-release.apk
@@ -337,6 +340,15 @@ jobs:
             test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
             "$ZIPALIGN" -c -v 4 "$APK"
             "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
+            if [[ -f android/key.properties ]]; then
+              EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}')"
+              ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+              [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "::error::APK signer does not match the persistent ANIO upload key."; exit 1; }
+              echo "- Persistent signing certificate: verified" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::warning::APK is debug-signed and is not suitable for update continuity."
+              echo "- Persistent signing certificate: not configured (debug-only build)" >> "$GITHUB_STEP_SUMMARY"
+            fi
             "$AAPT" dump badging "$APK" | tee apk-badging.txt
             "$AAPT" dump permissions "$APK" | tee apk-permissions.txt
             grep -q "package: name='com.anio.app' versionCode='2' versionName='0.2.0'" apk-badging.txt
