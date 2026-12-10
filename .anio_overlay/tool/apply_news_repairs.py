@@ -35,7 +35,7 @@ replace_once(models,
 # Track feed failures visibly; merge newly configured defaults into existing installs.
 data = service.read_text()
 data = data.replace("import 'package:xml/xml.dart';",
-                    "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
+                    "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)\ndata = data.replace("  Feed('irancartoon', 'ایران کارتون', 'https://www.irancartoon.com/ir/contests', 'فرهنگ و هنر'),", "  // IranCartoon contests are linked from the culture portal; not treated as an RSS feed.", 1)
 data = data.replace("  bool refreshing = false;\n  DateTime? lastUpdate;",
                     "  bool refreshing = false;\n  DateTime? lastUpdate;\n  final Map<String, String> feedErrors = {};\n  final Set<String> successfulFeeds = {};", 1)
 data = data.replace(
@@ -75,7 +75,7 @@ helpers = r"""
         final resolved = _resolveUrl(raw, base);
         if (resolved != null) return resolved;
       }
-      if (local == 'url' && node.parentElement?.name.local == 'image') {
+      final parent = node.parent;\n      if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
         final resolved = _resolveUrl(node.innerText, base);
         if (resolved != null) return resolved;
       }
