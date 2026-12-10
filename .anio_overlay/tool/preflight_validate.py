@@ -68,6 +68,8 @@ def main() -> None:
         'features/news/features/news',
     )
     for path in (PROJECT / "tool").glob("*.py"):
+        if path.resolve() == Path(__file__).resolve():
+            continue
         source = path.read_text(encoding="utf-8")
         if any(fragment in source for fragment in bad_fragments):
             fail(f"duplicated news path detected in {path.relative_to(PROJECT)}")
