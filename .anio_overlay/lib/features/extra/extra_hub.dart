@@ -114,7 +114,10 @@ class _WeatherPageState extends State<WeatherPage> {
       const SizedBox(height:10),
       DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'شهر',border:OutlineInputBorder()),items:[for(final x in provinces[province]!)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
       if(busy) const Center(child:CircularProgressIndicator()),
-      if(error!=null) Text(error!,style:const TextStyle(color:Colors.red)),
+      if(error!=null) Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(error!,style:const TextStyle(color:Colors.red)),
+        TextButton.icon(onPressed:busy?null:load,icon:const Icon(Icons.refresh_rounded),label:const Text('تلاش دوباره')),
+      ]),
       if(c!=null) Container(margin:const EdgeInsets.symmetric(vertical:12),padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
         Text(city,style:const TextStyle(color:Colors.white70)),Text('${c['temperature_2m']}°',style:const TextStyle(color:Colors.white,fontSize:48,fontWeight:FontWeight.w900)),
         Text('احساسی ${c['apparent_temperature']}° • رطوبت ${c['relative_humidity_2m']}٪',style:const TextStyle(color:Colors.white)),
