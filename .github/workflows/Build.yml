@@ -211,6 +211,7 @@ jobs:
         run: dart format --output=none --set-exit-if-changed lib
 
       - name: Configure persistent ANIO release signing (GitHub Secrets)
+        id: signing
         env:
           ANIO_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANIO_UPLOAD_KEYSTORE_BASE64 }}
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
@@ -225,6 +226,15 @@ jobs:
           configured = [bool(value) for value in values.values()]
           if any(configured) and not all(configured):
               raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
+          if not any(configured):
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("ready=false\\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  summary.write("## Release packaging\\n- Status: waiting for persistent ANIO signing secrets.\\n- Android analysis, source audit, and tests can still pass; no APK (debug or otherwise) is produced.\\n")
+              print("ANIO release packaging skipped: persistent signing secrets are not configured. Debug signing remains forbidden.")
+              raise SystemExit(0)
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("ready=true\\n")
           android = Path("android")
           if all(configured):
               try:
@@ -296,6 +306,7 @@ jobs:
 
       - name: Build release APK (three diagnostic attempts)
         id: apk
+        if: steps.signing.outputs.ready == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/anio-diagnostics"
           APK_OK=false
@@ -319,7 +330,7 @@ jobs:
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
       - name: Verify Android APK installability
-        if: success()
+        if: success() && steps.signing.outputs.ready == 'true'
         env:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
@@ -390,6 +401,7 @@ jobs:
           fi
 
       - uses: actions/upload-artifact@v7
+        if: steps.signing.outputs.ready == 'true'
         with:
           name: Anio.apk
           path: src/mustang720/build/app/outputs/flutter-apk/Anio.apk
