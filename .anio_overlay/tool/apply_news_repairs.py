@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+lib = root / "lib" / "features" / "news"
+models = lib / "news_models.dart"
+service = lib / "news_service.dart"
+news_page = lib / "news_page.dart"
+article_page = lib / "article_page.dart"
+
+def replace_once(path, old, new, label):
+    data = path.read_text()
+    if old not in data:
+        raise SystemExit(f"ANIO repair: expected source pattern missing: {label}")
+    path.write_text(data.replace(old, new, 1))
+
+# Persist optional direct media URLs without breaking existing saved article records.
+replace_once(models,
+    "  final String? image;\n  final DateTime published;",
+    "  final String? image;\n  final String? mediaUrl;\n  final DateTime published;",
+    "article media model")
+replace_once(models,
+    "    this.image,\n    this.read = false,",
+    "    this.image,\n    this.mediaUrl,\n    this.read = false,",
+    "article media constructor")
+replace_once(models,
+    "        'i': image,\n        'p':",
+    "        'i': image,\n        'm': mediaUrl,\n        'p':",
+    "article media serialization")
+replace_once(models,
+    "        image: j['i'],\n        published:",
+    "        image: j['i'],\n        mediaUrl: j['m'],\n        published:",
+    "article media deserialization")
+
+# Track feed failures visibly; merge newly configured defaults into existing installs.
+data = service.read_text()
+data = data.replace("import 'package:xml/xml.dart';",
+                    "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
+data = data.replace("  bool refreshing = false;\n  DateTime? lastUpdate;",
+                    "  bool refreshing = false;\n  DateTime? lastUpdate;\n  final Map<String, String> feedErrors = {};\n  final Set<String> successfulFeeds = {};", 1)
+data = data.replace(
+    "      feeds = [for (final f in (d['feeds'] as List? ?? [])) Feed.fromJson(Map<String, dynamic>.from(f))];",
+    "      final savedFeeds = [for (final f in (d['feeds'] as List? ?? [])) Feed.fromJson(Map<String, dynamic>.from(f))];\n      final savedIds = savedFeeds.map((f) => f.id).toSet();\n      feeds = [...savedFeeds, ...kDefaultFeeds.where((f) => !savedIds.contains(f.id))];",
+    1)
+data = data.replace(
+    "  int get last24 => articles.where((a) => DateTime.now().difference(a.published).inHours < 24).length;",
+    "  int get last24 => articles.where((a) { final age = DateTime.now().difference(a.published); return !age.isNegative && age.inHours < 24; }).length;",
+    1)
+data = data.replace(
+    "    feeds.removeWhere((e) => e.id == f.id);\n    articles.removeWhere",
+    "    feeds.removeWhere((e) => e.id == f.id);\n    feedErrors.remove(f.id);\n    successfulFeeds.remove(f.id);\n    articles.removeWhere",
+    1)
+
+start = data.index("  String? _image(XmlElement item, String content) {")
+end = data.index("\n  Future<List<Article>> _fetchFeed(Feed f) async {", start)
+helpers = r"""
+  String? _resolveUrl(String? raw, String base) {
+    if (raw == null) return null;
+    final value = raw.trim().replaceAll('&amp;', '&');
+    if (value.isEmpty || value.startsWith('data:')) return null;
+    final parsed = Uri.tryParse(value);
+    if (parsed == null) return null;
+    final resolved = parsed.hasScheme ? parsed : Uri.tryParse(base)?.resolveUri(parsed);
+    if (resolved == null || !{'http', 'https'}.contains(resolved.scheme)) return null;
+    return resolved.toString();
+  }
+
+  String? _image(XmlElement item, String content, String base) {
+    for (final node in item.descendants.whereType<XmlElement>()) {
+      final local = node.name.local.toLowerCase();
+      final type = (node.getAttribute('type') ?? '').toLowerCase();
+      final raw = node.getAttribute('url') ?? node.getAttribute('href');
+      if (raw != null && (local == 'thumbnail' || local == 'content' ||
+          (local == 'enclosure' && (type.startsWith('image/') || type.isEmpty)))) {
+        final resolved = _resolveUrl(raw, base);
+        if (resolved != null) return resolved;
+      }
+      if (local == 'url' && node.parentElement?.name.local == 'image') {
+        final resolved = _resolveUrl(node.innerText, base);
+        if (resolved != null) return resolved;
+      }
+    }
+    try {
+      final fragment = html_parser.parseFragment(content);
+      for (final img in fragment.querySelectorAll('img')) {
+        final raw = img.attributes['src'] ??
+            img.attributes['data-src'] ??
+            img.attributes['data-original'] ??
+            img.attributes['data-lazy-src'] ??
+            img.attributes['srcset']?.split(',').first.trim().split(RegExp(r'\s+')).first;
+        final resolved = _resolveUrl(raw, base);
+        if (resolved != null) return resolved;
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  String? _mediaUrl(XmlElement item, String base) {
+    for (final node in item.descendants.whereType<XmlElement>()) {
+      final local = node.name.local.toLowerCase();
+      final type = (node.getAttribute('type') ?? '').toLowerCase();
+      final medium = (node.getAttribute('medium') ?? '').toLowerCase();
+      final raw = node.getAttribute('url') ?? node.getAttribute('href');
+      if (raw != null && (type.startsWith('video/') || medium == 'video')) {
+        return _resolveUrl(raw, base);
+      }
+    }
+    return null;
+  }
+"""
+data = data[:start] + helpers + data[end:]
+data = data.replace("      if (r.statusCode != 200) return [];",
+                    "      if (r.statusCode != 200) { feedErrors[f.id] = 'HTTP ${r.statusCode}'; successfulFeeds.remove(f.id); return []; }", 1)
+data = data.replace("          image: _image(it, content),\n          published:",
+                    "          image: _image(it, content, link),\n          mediaUrl: _mediaUrl(it, link),\n          published:")
+data = data.replace("      return out;\n    } catch (_) {\n      return [];",
+                    "      if (out.isEmpty) { feedErrors[f.id] = 'فید پاسخ داد اما مطلب قابل‌خواندن نداشت'; successfulFeeds.remove(f.id); }\n      else { feedErrors.remove(f.id); successfulFeeds.add(f.id); }\n      return out;\n    } catch (e) {\n      feedErrors[f.id] = e.toString().replaceFirst('Exception: ', '');\n      successfulFeeds.remove(f.id);\n      return [];",
+                    1)
+service.write_text(data)
+
+# Shared image component: original image -> publisher favicon -> local placeholder.
+image_widget = r"""import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+
+class ArticleImage extends StatelessWidget {
+  final String? imageUrl;
+  final String articleUrl;
+  final BoxFit fit;
+  const ArticleImage({super.key, required this.imageUrl, required this.articleUrl, this.fit = BoxFit.cover});
+
+  String? get _favicon {
+    final uri = Uri.tryParse(articleUrl);
+    if (uri == null || !uri.hasAuthority) return null;
+    return 'https://www.google.com/s2/favicons?domain=${uri.host}&sz=128';
+  }
+
+  Widget _fallback(BuildContext context) => Container(
+    color: const Color(0xFF24415F),
+    alignment: Alignment.center,
+    child: const Icon(Icons.article_rounded, size: 38, color: Color(0xFF8AB5D9)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fallback() {
+      final icon = _favicon;
+      if (icon == null) return _fallback(context);
+      return CachedNetworkImage(
+        imageUrl: icon, fit: BoxFit.contain,
+        placeholder: (_, __) => _fallback(context),
+        errorWidget: (_, __, ___) => _fallback(context),
+      );
+    }
+    final url = imageUrl?.trim() ?? '';
+    if (url.isEmpty) return fallback();
+    return CachedNetworkImage(
+      imageUrl: url, fit: fit,
+      placeholder: (_, __) => _fallback(context),
+      errorWidget: (_, __, ___) => fallback(),
+    );
+  }
+}
+"""
+(lib / "article_image.dart").write_text(image_widget)
+
+# Replace image rendering in news cards and article view.
+news = news_page.read_text()
+if "import 'article_image.dart';" not in news:
+    news = news.replace("import 'article_page.dart';", "import 'article_page.dart';\nimport 'article_image.dart';", 1)
+news = news.replace("import 'package:cached_network_image/cached_network_image.dart';\n", "", 1)
+old = """            a.image != null
+                ? CachedNetworkImage(imageUrl: a.image!, fit: BoxFit.cover, placeholder: (c, u) => _placeholder(), errorWidget: (c, u, e) => _placeholder())
+                : _placeholder(),"""
+new = "            ArticleImage(imageUrl: a.image, articleUrl: a.link),"
+if old in news: news = news.replace(old, new, 1)
+old = """          child: a.image != null
+              ? CachedNetworkImage(imageUrl: a.image!, fit: BoxFit.cover, errorWidget: (c, u, e) => _placeholder())
+              : _placeholder(),"""
+new = "          child: ArticleImage(imageUrl: a.image, articleUrl: a.link),"
+if old in news: news = news.replace(old, new, 1)
+start = news.find("  Widget _placeholder() => Container(")
+if start >= 0:
+    end = news.find("\n\n  Widget _tile", start)
+    if end >= 0: news = news[:start] + news[end+2:]
+news_page.write_text(news)
+
+article = article_page.read_text()
+if "import 'article_image.dart';" not in article:
+    article = article.replace("import 'news_models.dart';", "import 'news_models.dart';\nimport 'article_image.dart';", 1)
+article = article.replace("import 'package:cached_network_image/cached_network_image.dart';\n", "", 1)
+article = article.replace(
+    "RegExp(r'''<img[^>]+src=[\"']([^\"']+)[\"']''', caseSensitive: false)",
+    "RegExp(r'''<img[^>]+(?:src|data-src|data-original|data-lazy-src)=[\"']([^\"']+)[\"']''', caseSensitive: false)")
+article = article.replace(
+    "        .map((m) => m.group(1)!)\n        .toSet()",
+    "        .map((m) => m.group(1)!)\n        .map((raw) { final uri = Uri.tryParse(raw); return uri == null ? '' : (uri.hasScheme ? uri : Uri.parse(a.link).resolveUri(uri)).toString(); })\n        .where((url) => url.startsWith('http://') || url.startsWith('https://'))\n        .toSet()", 1)
+article = article.replace(
+    "child: CachedNetworkImage(imageUrl: u, errorWidget: (c, x, e) => const SizedBox()),",
+    "child: ArticleImage(imageUrl: u, articleUrl: a.link, fit: BoxFit.contain),", 1)
+needle = """          const SizedBox(height: 20),
+          FilledButton.tonal(
+            onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
+            child: const Text('ورود به سایت'),
+          ),"""
+replacement = """          if (a.mediaUrl != null) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => launchUrl(Uri.parse(a.mediaUrl!), mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.play_circle_fill_rounded),
+              label: const Text('پخش رسانه در پخش‌کننده دستگاه'),
+            ),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.tonal(
+            onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
+            child: const Text('ورود به سایت ناشر'),
+          ),"""
+if needle in article: article = article.replace(needle, replacement, 1)
+article_page.write_text(article)
+
+print("ANIO image/news/media repairs applied")
