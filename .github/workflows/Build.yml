@@ -1,4 +1,4 @@
-name: Build ANIO Android and Web
+name: Build ANIO Android and iPhone
 
 on:
   workflow_dispatch:
@@ -86,11 +86,11 @@ jobs:
             ${{ runner.os }}-anio-flutter-
             ${{ runner.os }}-gradle-
 
-      - name: Generate Android and Web platform folders
+      - name: Generate Android platform folder
         run: |
           cp -r lib /tmp/lib_backup
           cp pubspec.yaml /tmp/pubspec_backup.yaml
-          flutter create . --platforms=android,web --org com.anio --project-name app
+          flutter create . --platforms=android --org com.anio --project-name app
           rm -rf lib
           cp -r /tmp/lib_backup lib
           cp /tmp/pubspec_backup.yaml pubspec.yaml
@@ -190,38 +190,12 @@ jobs:
           fi
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
-      - name: Build Web release (three diagnostic attempts)
-        id: web
-        run: |
-          mkdir -p "$RUNNER_TEMP/anio-diagnostics"
-          WEB_OK=false
-          for attempt in 1 2 3; do
-            echo "=== Web release build attempt $attempt of 3 ==="
-            set +e
-            flutter build web --release 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/web-build-$attempt.log"
-            result=${PIPESTATUS[0]}
-            set -e
-            if [[ "$result" -eq 0 ]]; then WEB_OK=true; break; fi
-            echo "Web build failed on attempt $attempt (exit $result)."
-            if [[ "$attempt" -lt 3 ]]; then
-              echo "Running full safe source repair and analyzer before retry..."
-              bash tool/auto_repair.sh
-            fi
-          done
-          if [[ "$WEB_OK" != true ]]; then
-            echo "::error::Web release build failed after three diagnostic attempts."
-            exit 1
-          fi
-          echo "WEB_STATUS=success" >> "$GITHUB_ENV"
-
-      - name: Verify Android APK installability and platform builds
+      - name: Verify Android APK installability
         if: always()
         run: |
           APK_OK=false
-          WEB_OK=false
           APK=build/app/outputs/flutter-apk/app-release.apk
           [[ -f "$APK" && -s "$APK" ]] && APK_OK=true
-          [[ -f build/web/index.html ]] && WEB_OK=true
           if [[ "$APK_OK" == true ]]; then
             cp "$APK" build/app/outputs/flutter-apk/ANIO.apk
             APK=build/app/outputs/flutter-apk/ANIO.apk
@@ -253,10 +227,9 @@ jobs:
             echo "## Platform build results"
             echo "- Android APK (download/install filename): ANIO.apk ($APK_OK)"
             echo "- Android launcher display name: ANIO"
-            echo "- Web release: $WEB_OK"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$APK_OK" != true || "$WEB_OK" != true ]]; then
-            echo "::error::One or more platform builds did not produce the expected output."
+          if [[ "$APK_OK" != true ]]; then
+            echo "::error::Android APK build did not produce the expected output."
             exit 1
           fi
 
@@ -264,12 +237,6 @@ jobs:
         with:
           name: ${{ steps.source.outputs.artifact_suffix }}-android-apk
           path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.source.outputs.artifact_suffix }}-web-build
-          path: src/mustang720/build/web/
           if-no-files-found: error
 
       - name: Publish source verification details
@@ -286,7 +253,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   ios-build:
-    name: Build iOS and iPadOS (unsigned validation)
+    name: Build iPhone app (unsigned validation)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -329,6 +296,17 @@ jobs:
           cp -R lib /tmp/anio-ios-lib
           cp pubspec.yaml /tmp/anio-ios-pubspec.yaml
           flutter create . --platforms=ios --org com.anio --project-name app
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("ios/Runner.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          s, count = re.subn(r'TARGETED_DEVICE_FAMILY = [^;]+;', 'TARGETED_DEVICE_FAMILY = 1;', s)
+          if count == 0:
+              raise SystemExit("Could not restrict iOS target to iPhone device family")
+          p.write_text(s)
+          print(f"Restricted {count} Xcode build setting(s) to iPhone only")
+          PY
           rm -rf lib
           cp -R /tmp/anio-ios-lib lib
           cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
@@ -379,6 +357,6 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: anio-ios-unsigned-app
+          name: anio-iphone-ios-unsigned-app
           path: src/mustang720/ANIO-iOS-no-code-sign.app.zip
           if-no-files-found: error
