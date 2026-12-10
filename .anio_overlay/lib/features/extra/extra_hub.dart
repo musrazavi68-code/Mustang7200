@@ -10,6 +10,7 @@ import '../news/article_page.dart';
 import '../news/news_models.dart';
 import '../news/news_service.dart';
 import '../sports/sports_hub_page.dart';
+import '../telegram/telegram_page.dart';
 
 const navy = Color(0xFF10233D);
 class ExtraHubPage extends StatelessWidget {
@@ -23,6 +24,8 @@ class ExtraHubPage extends StatelessWidget {
       ('فرهنگ و هنر', Icons.palette, const PortalPage(kind: 'art')),
       ('استخدام', Icons.work, const PortalPage(kind: 'jobs')),
       ('ویدئو و فناوری', Icons.play_circle, const PortalPage(kind: 'video')),
+      ('کانال‌های تلگرام و بله', Icons.send_rounded, const TelegramPage()),
+      ('اینستاگرام و استوری‌ها', Icons.camera_alt_rounded, const InstagramPage()),
       ('جداول و رده‌بندی ورزشی', Icons.emoji_events, const SportsHubPage()),
     ];
     return Scaffold(appBar: AppBar(title: const Text('امکانات ANIO')), body: ListView(padding: const EdgeInsets.all(16), children: [
