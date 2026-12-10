@@ -366,7 +366,7 @@ article = article_page.read_text()
 if "import '../sports/sports_data_service.dart';" not in article:
     article = article.replace(
         "import 'news_service.dart';",
-        "import 'news_service.dart';\\nimport '../sports/sports_data_service.dart';",
+        "import 'news_service.dart';\nimport '../sports/sports_data_service.dart';",
         1,
     )
 if "final SportsDataService _sports" not in article:
