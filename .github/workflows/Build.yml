@@ -81,6 +81,11 @@ jobs:
       - name: Resolve Flutter dependencies
         run: flutter pub get
 
+      - name: Automatic Dart repair and static analysis
+        run: |
+          chmod +x tool/auto_repair.sh
+          bash tool/auto_repair.sh
+
       - name: Run available tests
         run: |
           if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
@@ -89,11 +94,52 @@ jobs:
             echo "Automated Flutter tests skipped: no test directory or no flutter_test/test dev dependency is declared." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Build release APK
-        run: flutter build apk --release
+      - name: Build release APK (with one automatic repair retry)
+        id: apk
+        continue-on-error: true
+        run: |
+          if flutter build apk --release; then
+            echo "APK_STATUS=success" >> "$GITHUB_ENV"
+          else
+            echo "APK first attempt failed; running safe Dart repair..."
+            dart fix --apply || true
+            dart format lib || true
+            flutter analyze --no-pub || true
+            flutter build apk --release
+            echo "APK_STATUS=success" >> "$GITHUB_ENV"
+          fi
 
-      - name: Build Web release
-        run: flutter build web --release
+      - name: Build Web release (with one automatic repair retry)
+        id: web
+        continue-on-error: true
+        run: |
+          if flutter build web --release; then
+            echo "WEB_STATUS=success" >> "$GITHUB_ENV"
+          else
+            echo "Web first attempt failed; running safe Dart repair..."
+            dart fix --apply || true
+            dart format lib || true
+            flutter analyze --no-pub || true
+            flutter build web --release
+            echo "WEB_STATUS=success" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verify platform build results
+        if: always()
+        run: |
+          APK_OK=false
+          WEB_OK=false
+          [[ -f build/app/outputs/flutter-apk/app-release.apk ]] && APK_OK=true
+          [[ -f build/web/index.html ]] && WEB_OK=true
+          {
+            echo "## Platform build results"
+            echo "- Android APK: $APK_OK"
+            echo "- Web release: $WEB_OK"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$APK_OK" != true || "$WEB_OK" != true ]]; then
+            echo "::error::One or more platform builds did not produce the expected output."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
