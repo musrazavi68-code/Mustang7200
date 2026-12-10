@@ -3,7 +3,14 @@
 # This is not an AI that invents code: it applies analyzer-provided safe fixes,
 # formats source, reruns analysis, and preserves complete diagnostics per pass.
 set -Eeuo pipefail
-cd "${GITHUB_WORKSPACE:-.}/src/mustang7200"
+if [[ -f "pubspec.yaml" ]]; then
+  : # Workflow already starts this step in the Flutter project directory.
+elif [[ -f "${GITHUB_WORKSPACE:-.}/src/mustang720/pubspec.yaml" ]]; then
+  cd "${GITHUB_WORKSPACE}/src/mustang720"
+else
+  echo "ANIO repair engine: cannot locate pubspec.yaml from $PWD" >&2
+  exit 2
+fi
 
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 LOG_DIR="${RUNNER_TEMP:-/tmp}/anio-diagnostics"
