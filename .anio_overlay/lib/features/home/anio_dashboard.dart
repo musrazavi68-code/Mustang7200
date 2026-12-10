@@ -119,54 +119,6 @@ class AnioDashboardPage extends StatelessWidget {
         ),
       );
 
-  Widget _assistantPanel(BuildContext context) => Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: const Color(0xFF102A49),
-          borderRadius: BorderRadius.circular(26),
-          border: Border.all(color: const Color(0xFF3D78B0)),
-        ),
-        child: Column(
-          children: [
-            const Row(
-              children: [
-                Icon(Icons.auto_awesome, color: Color(0xFFFFD479), size: 18),
-                SizedBox(width: 8),
-                Text('دستیار هوشمند ANIO', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800)),
-                Spacer(),
-                Text('همراه تو', style: TextStyle(color: Color(0xFF78E6BC), fontSize: 11)),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Container(
-              width: 86,
-              height: 76,
-              decoration: BoxDecoration(
-                color: const Color(0xFFBFE0F5),
-                borderRadius: BorderRadius.circular(26),
-                boxShadow: const [BoxShadow(color: Color(0x3327B9F2), blurRadius: 20)],
-              ),
-              child: const Icon(Icons.smart_toy_rounded, size: 54, color: Color(0xFF12304D)),
-            ),
-            const SizedBox(height: 10),
-            const Text('چطور می‌تونم کمکت کنم؟', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 18)),
-            const SizedBox(height: 5),
-            const Text('خبرها را خلاصه کنم، موضوعی را پیدا کنم یا با هم سرگرم شویم.', textAlign: TextAlign.center, style: TextStyle(color: Color(0xFFA6BFDB), fontSize: 12, height: 1.6)),
-            const SizedBox(height: 12),
-            Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                FilledButton.tonalIcon(onPressed: () => _open(context, const NewsPage()), icon: const Icon(Icons.newspaper_rounded), label: const Text('اخبار')),
-                FilledButton.tonalIcon(onPressed: () => _open(context, const AiSummaryPage()), icon: const Icon(Icons.summarize_rounded), label: const Text('خلاصه روز')),
-                FilledButton.tonalIcon(onPressed: () => _open(context, const GameCenterPage()), icon: const Icon(Icons.sports_esports_rounded), label: const Text('سرگرمی')),
-              ],
-            ),
-          ],
-        ),
-      );
-
   Widget _weatherPanel(BuildContext context) => InkWell(
         onTap: () => _open(context, const WeatherPage()),
         borderRadius: BorderRadius.circular(22),
