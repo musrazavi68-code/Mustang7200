@@ -13,6 +13,15 @@ void main() {
       ).key, 'technology');
     });
 
+    test('Arabic yeh and kaf variants normalize to the same category', () {
+      expect(NewsCategoryStyle.forArticle(
+        category: 'ورزشي', title: '', content: '', feedId: '',
+      ).key, 'sports');
+      expect(NewsCategoryStyle.forArticle(
+        category: 'فناوري', title: '', content: '', feedId: '',
+      ).key, 'technology');
+    });
+
     test('content fallback distinguishes main requested categories', () {
       final cases = <String, Map<String, String>>{
         'sports': {'title': 'پیروزی تیم ملی در مسابقه فوتبال', 'body': 'گل و لیگ'},
