@@ -71,13 +71,15 @@ def main() -> None:
         )
         if count != 1:
             raise SystemExit("Security patch could not locate ProxyService.load() for secure migration")
-    source, count = re.subn(
-        r"    if \\(u\\.isEmpty \\|\\| sources\\.contains\\(u\\)\\) return;\\n    sources\\.add\\(u\\);\\n    await Prefs\\.setList\\('proxy_sources', sources\\);",
-        "    if (!_isSecureSource(u) || sources.contains(u)) return;\\n    sources.add(u);\\n    await _saveSources();",
-        source,
-        count=1,
-    )
-    if count == 0 and "if (!_isSecureSource(u) || sources.contains(u)) return;" not in source:
+    old_add = """    if (u.isEmpty || sources.contains(u)) return;
+    sources.add(u);
+    await Prefs.setList('proxy_sources', sources);"""
+    new_add = """    if (!_isSecureSource(u) || sources.contains(u)) return;
+    sources.add(u);
+    await _saveSources();"""
+    if old_add in source:
+        source = source.replace(old_add, new_add, 1)
+    elif "if (!_isSecureSource(u) || sources.contains(u)) return;" not in source:
         raise SystemExit("Security patch could not locate ProxyService.addSource()")
     source = source.replace("    await Prefs.setList('proxy_sources', sources);", "    await _saveSources();")
     source = source.replace(
