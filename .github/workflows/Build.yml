@@ -1,4 +1,4 @@
-name: Build ANIO Android and iPhone
+name: Build ANIO Android APK
 
 on:
   workflow_dispatch:
@@ -155,12 +155,26 @@ jobs:
           chmod +x tool/auto_repair.sh
           bash tool/auto_repair.sh
 
-      - name: Run available tests
+      - name: Run tests with automatic repair retry
         run: |
           if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
-            flutter test
+            TEST_OK=false
+            for attempt in 1 2; do
+              echo "=== Flutter test attempt $attempt of 2 ==="
+              set +e
+              flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-$attempt.log"
+              result=${PIPESTATUS[0]}
+              set -e
+              if [[ "$result" -eq 0 ]]; then TEST_OK=true; break; fi
+              if [[ "$attempt" -eq 1 ]]; then
+                echo "Tests failed; running progressive repair before one retry."
+                bash tool/auto_repair.sh
+              fi
+            done
+            [[ "$TEST_OK" == true ]] || { echo "::error::Flutter tests failed after repair retry."; exit 1; }
           else
-            echo "Automated Flutter tests skipped: no test directory or no flutter_test/test dev dependency is declared." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "::error::ANIO test suite or flutter_test dependency is missing."
+            exit 1
           fi
 
       - name: Verify Dart format
@@ -208,7 +222,11 @@ jobs:
             "$APKSIGNER" verify --verbose --print-certs "$APK" | tee apk-signature.txt
             "$AAPT" dump badging "$APK" | tee apk-badging.txt
             grep -q "package: name='com.anio.app'" apk-badging.txt
-            grep -q "application-label:'ANIO'" apk-badging.txt
+            grep -Fq "application-label:'ANIO'" apk-badging.txt
+            if grep -Eiq "application-label[^[:cntrl:]]*Mustang|package: name='com\\.mustang" apk-badging.txt; then
+              echo "::error::Legacy Mustang branding/package identity detected in APK."
+              exit 1
+            fi
             grep -q "native-code:.*arm64-v8a" apk-badging.txt
             grep -q "native-code:.*armeabi-v7a" apk-badging.txt
             sha256sum "$APK" | tee ANIO.apk.sha256
@@ -225,7 +243,7 @@ jobs:
           fi
           {
             echo "## Platform build results"
-            echo "- Android APK (download/install filename): ANIO.apk ($APK_OK)"
+            echo "- Android APK (download/install filename): ANIO.apk ($APK_OK)"\n            echo "- Verified application label: ANIO"
             echo "- Android launcher display name: ANIO"
           } >> "$GITHUB_STEP_SUMMARY"
           if [[ "$APK_OK" != true ]]; then
@@ -235,7 +253,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.source.outputs.artifact_suffix }}-android-apk
+          name: ANIO-Android-APK
           path: src/mustang720/build/app/outputs/flutter-apk/ANIO.apk
           if-no-files-found: error
 
