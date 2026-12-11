@@ -409,6 +409,10 @@ jobs:
           BUILD_MODE=release
           BUILD_FLAG=--release
           if [[ "${{ steps.signing.outputs.ready }}" == "debug" ]]; then BUILD_MODE=debug; BUILD_FLAG=--debug; fi
+          # Flutter CLI build metadata is authoritative for APK manifest values.
+          # The source archive may carry legacy versionCode=4003; always override it
+          # explicitly on both ABI builds instead of trusting Gradle template defaults.
+          echo "Build metadata override: --build-name=0.2.1 --build-number=3"
           OUT=build/app/outputs/flutter-apk
           mkdir -p "$OUT"
           for attempt in 1 2 3; do
@@ -416,11 +420,11 @@ jobs:
             set +e
             {
               echo "=== Building ARM64-only device APK ==="
-              flutter build apk "$BUILD_FLAG" --target-platform android-arm64 --split-per-abi
+              flutter build apk "$BUILD_FLAG" --build-name=0.2.1 --build-number=3 --target-platform android-arm64 --split-per-abi
               test -s "$OUT/app-arm64-v8a-$BUILD_MODE.apk"
               cp "$OUT/app-arm64-v8a-$BUILD_MODE.apk" "$OUT/Anio-arm64.apk"
               echo "=== Building x86_64-only emulator APK ==="
-              flutter build apk "$BUILD_FLAG" --target-platform android-x64 --split-per-abi
+              flutter build apk "$BUILD_FLAG" --build-name=0.2.1 --build-number=3 --target-platform android-x64 --split-per-abi
               test -s "$OUT/app-x86_64-$BUILD_MODE.apk"
               cp "$OUT/app-x86_64-$BUILD_MODE.apk" "$OUT/Anio-x86_64.apk"
             } 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/apk-build-$attempt.log"
