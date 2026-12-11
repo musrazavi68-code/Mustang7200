@@ -154,8 +154,24 @@ jobs:
           elif not re.search(r'versionName\s*=\s*"0.2.1"', text):
               text, count = re.subn(r"(defaultConfig\s*\{)", r'\1\n        versionName = "0.2.1"', text, count=1)
               if count != 1: raise SystemExit("Could not set Android versionName")
+          # Pin the supported Android API range instead of trusting a Flutter template default.
+          lines = text.splitlines()
+          for key, value in (("minSdk", 24), ("targetSdk", 36)):
+              indexes = [i for i, line in enumerate(lines) if line.strip().startswith(key + " =")]
+              if indexes:
+                  i = indexes[0]
+                  indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+                  lines[i] = indent + f"{key} = {value}"
+              else:
+                  blocks = [i for i, line in enumerate(lines) if line.strip() == "defaultConfig {"]
+                  if not blocks:
+                      raise SystemExit(f"Could not locate defaultConfig for {key}")
+                  i = blocks[0]
+                  indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
+                  lines.insert(i + 1, indent + f"{key} = {value}")
+          text = "\\n".join(lines) + "\\n"
           gradle.write_text(text)
-          print("ANIO version: 0.2.1 (versionCode 3)")
+          print("ANIO version: 0.2.1 (versionCode 3), minSdk 24, targetSdk 36")
           PY
           echo "ANIO version: 0.2.1 (versionCode 3)" >> "$GITHUB_STEP_SUMMARY"
 
@@ -202,6 +218,12 @@ jobs:
               raise SystemExit("ANIO display label verification failed")
           PY
           echo "Android launcher/app display name: ANIO" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply ANIO security hardening
+        run: |
+          test -f tool/apply_security_hardening.py
+          python3 tool/apply_security_hardening.py
+          echo "ANIO security hardening applied before dependency resolution and tests." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Resolve Flutter dependencies
         run: |
