@@ -1,6 +1,6 @@
 name: Build ANIO Android APK
 
-# Build one ARM64 device APK; emulator installation is intentionally disabled.
+# Build one multi-ABI Android APK for ARMv7 and ARM64 phones; emulator installation is intentionally disabled.
 
 on:
   workflow_dispatch:
@@ -441,7 +441,7 @@ jobs:
           chmod +x tool/build_android_arm64.sh
           bash tool/build_android_arm64.sh .
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
-          echo "- APK architecture: ARM64 only" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK architectures: armeabi-v7a + arm64-v8a; x86_64 included when dependencies provide it" >> "$GITHUB_STEP_SUMMARY"
           echo "- Emulator installation stage: removed" >> "$GITHUB_STEP_SUMMARY"
           echo "- APK validation: ZIP integrity, ABI, package/version, SDK, ZIP alignment, signature and persistent certificate (release)" >> "$GITHUB_STEP_SUMMARY"
 
