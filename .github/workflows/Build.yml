@@ -169,7 +169,7 @@ jobs:
                   i = blocks[0]
                   indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
                   lines.insert(i + 1, indent + f"{key} = {value}")
-          text = "\\n".join(lines) + "\\n"
+          text = "\n".join(lines) + "\n"
           gradle.write_text(text)
           print("ANIO version: 0.2.1 (versionCode 3), minSdk 24, targetSdk 36")
           PY
