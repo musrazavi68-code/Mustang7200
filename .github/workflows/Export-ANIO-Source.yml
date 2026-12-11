@@ -1,0 +1,91 @@
+name: Export ANIO Full Source
+
+on:
+  push:
+    branches: [anio-redesign-phase-1]
+    paths:
+      - ".github/workflows/Export-ANIO-Source.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: anio-source-export-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  export-source:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout complete ANIO repository
+        uses: actions/checkout@v7
+
+      - name: Validate and merge the complete Android source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP=""
+          if [[ -f ANIO_source_update.zip ]]; then
+            ZIP="ANIO_source_update.zip"
+          elif [[ -f 'ANIO_source_update(2).zip' ]]; then
+            ZIP='ANIO_source_update(2).zip'
+          else
+            echo "::error::ANIO source archive is missing."
+            exit 1
+          fi
+
+          unzip -tq "$ZIP"
+          mkdir -p src
+          python3 .github/scripts/merge_anio_sources.py "$ZIP" .anio_overlay src/mustang720
+          python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/preflight_validate.py
+          test -f src/mustang720/pubspec.yaml
+          test -f src/mustang720/lib/main.dart
+
+          mkdir -p "$RUNNER_TEMP/anio-export/repository" "$RUNNER_TEMP/anio-export/ANIO-Android-Merged"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/anio-export/repository"
+          cp -a src/mustang720/. "$RUNNER_TEMP/anio-export/ANIO-Android-Merged/"
+
+          cat > "$RUNNER_TEMP/anio-export/README-FA.txt" <<'EOF'
+          ANIO - بسته کامل سورس تا تاریخ ساخت
+          
+          محتویات:
+          1) repository/: تمام فایل‌های ثبت‌شده مخزن GitHub، شامل آرشیو سورس ورودی،
+             لایه طراحی ANIO، اسکریپت‌های ادغام/ممیزی/ترمیم و گردش‌کارهای GitHub Actions.
+          2) ANIO-Android-Merged/: پروژه Flutter ادغام‌شده از آرشیو سورس و .anio_overlay،
+             پس از اجرای اصلاحات امن و preflight.
+          
+          وضعیت:
+          - این بسته سورس است، نه APK نصب‌شده یا انتشار رسمی.
+          - خروجی Android هدف فعلی است.
+          - iOS در گردش‌کار ساخت فعلی غیرفعال است.
+          - قابلیت‌هایی که در README سورس به‌عنوان آینده/ناقص مشخص شده‌اند، در این بسته
+            به‌عنوان تکمیل‌شده فرض نشده‌اند.
+          - برای ساخت محلی: Flutter stable و Android SDK لازم است؛ سپس در پوشه
+            ANIO-Android-Merged دستورهای flutter pub get و flutter build apk اجرا شوند.
+          - کلید امضای خصوصی و GitHub Secrets در بسته قرار نمی‌گیرند.
+          EOF
+
+          cd "$RUNNER_TEMP/anio-export"
+          zip -qr "$RUNNER_TEMP/ANIO-Full-Source.zip" repository ANIO-Android-Merged README-FA.txt
+          unzip -tq "$RUNNER_TEMP/ANIO-Full-Source.zip"
+          sha256sum "$RUNNER_TEMP/ANIO-Full-Source.zip" | tee "$RUNNER_TEMP/ANIO-Full-Source.sha256"
+          {
+            echo "## ANIO Full Source Export"
+            echo "- Includes complete tracked repository and merged Flutter Android source."
+            echo "- Input archive: $ZIP"
+            echo "- No signing keys or GitHub Secrets are included."
+            echo "- SHA-256:"
+            cat "$RUNNER_TEMP/ANIO-Full-Source.sha256"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload one complete ANIO source archive
+        uses: actions/upload-artifact@v7
+        with:
+          name: ANIO-Full-Source
+          path: |
+            ${{ runner.temp }}/ANIO-Full-Source.zip
+            ${{ runner.temp }}/ANIO-Full-Source.sha256
+          if-no-files-found: error
+          retention-days: 30
