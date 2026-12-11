@@ -488,6 +488,13 @@ jobs:
           python3 - "$AAPT" "$APKSIGNER" "$ZIPALIGN" "$OUT/Anio-x86_64.apk" "$OUT/Anio-arm64.apk" <<'PY'
           import re, subprocess, sys
           aapt, apksigner, zipalign, *apks = sys.argv[1:]
+          # Flutter's split-per-ABI Gradle plugin appends an ABI suffix to the
+          # base build number (3): arm64-v8a => 2003, x86_64 => 4003.
+          # These are intentional distinct install codes for the same release.
+          expected_codes = {
+              "Anio-arm64.apk": 2003,
+              "Anio-x86_64.apk": 4003,
+          }
           for apk in apks:
               print(f"Validating Android package metadata and signature: {apk}")
               aligned = subprocess.run([zipalign, "-c", "4", apk], text=True, capture_output=True)
@@ -500,17 +507,30 @@ jobs:
               if badging.returncode:
                   raise SystemExit(f"Could not read APK metadata for {apk}:\n{badging.stderr}")
               info = badging.stdout
-              if not re.search(r"package: name='com\.anio\.app' versionCode='3' versionName='0\.2\.1'", info):
-                  raise SystemExit(f"Unexpected package ID or version in {apk}:\n{info}")
-              min_match = re.search(r"sdkVersion:'(\d+)'", info)
-              target_match = re.search(r"targetSdkVersion:'(\d+)'", info)
+              package_match = re.search(r"package: name='([^']+)' versionCode='(\\d+)' versionName='([^']+)'", info)
+              expected_code = expected_codes.get(apk.rsplit("/", 1)[-1])
+              if not package_match:
+                  raise SystemExit(f"APK package/version metadata is malformed in {apk}:\n{info}")
+              package_name, actual_code, version_name = package_match.groups()
+              if package_name != "com.anio.app" or version_name != "0.2.1" or expected_code is None or int(actual_code) != expected_code:
+                  raise SystemExit(
+                      f"Unexpected package/version in {apk}: package={package_name}, "
+                      f"versionCode={actual_code} (expected ABI-specific {expected_code}), "
+                      f"versionName={version_name}. Full metadata:\n{info}"
+                  )
+              min_match = re.search(r"sdkVersion:'(\\d+)'", info)
+              target_match = re.search(r"targetSdkVersion:'(\\d+)'", info)
               if not min_match or int(min_match.group(1)) > 30:
                   raise SystemExit(f"APK minimum SDK is missing or incompatible with Android 11 (API 30):\n{info}")
               if not target_match or int(target_match.group(1)) < 35:
                   raise SystemExit(f"APK target SDK is missing or below API 35:\n{info}")
               if "application-label:'ANIO'" not in info:
                   raise SystemExit(f"ANIO launcher label missing from {apk}:\n{info}")
-              print(f"PASS: package/version, minSdk={min_match.group(1)}, targetSdk={target_match.group(1)}, label, alignment and signature")
+              print(
+                  f"PASS: package={package_name}, versionName={version_name}, "
+                  f"ABI versionCode={actual_code}, minSdk={min_match.group(1)}, "
+                  f"targetSdk={target_match.group(1)}, label, alignment and signature"
+              )
           PY
           "$AAPT" dump badging "$OUT/Anio-x86_64.apk" | tee apk-badging.txt
           "$AAPT" dump permissions "$OUT/Anio-x86_64.apk" | tee apk-permissions.txt
@@ -531,7 +551,7 @@ jobs:
             echo "## Android installability checks"
             echo "- Package ID: com.anio.app"
             echo "- App label: ANIO"
-            echo "- Version: 0.2.1 (versionCode 3)"
+            echo "- Version: 0.2.1 (base build number 3; split APK codes: ARM64 2003, x86_64 4003)"
             echo "- Minimum/target SDK: 24 / 36"
             echo "- Emulator smoke-test package: x86_64"
             echo "- Download/install artifact: arm64-v8a (Anio.apk)"
