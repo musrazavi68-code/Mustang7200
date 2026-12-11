@@ -507,7 +507,7 @@ jobs:
               if badging.returncode:
                   raise SystemExit(f"Could not read APK metadata for {apk}:\n{badging.stderr}")
               info = badging.stdout
-              package_match = re.search(r"package: name='([^']+)' versionCode='(\\d+)' versionName='([^']+)'", info)
+              package_match = re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'", info)
               expected_code = expected_codes.get(apk.rsplit("/", 1)[-1])
               if not package_match:
                   raise SystemExit(f"APK package/version metadata is malformed in {apk}:\n{info}")
@@ -518,8 +518,8 @@ jobs:
                       f"versionCode={actual_code} (expected ABI-specific {expected_code}), "
                       f"versionName={version_name}. Full metadata:\n{info}"
                   )
-              min_match = re.search(r"sdkVersion:'(\\d+)'", info)
-              target_match = re.search(r"targetSdkVersion:'(\\d+)'", info)
+              min_match = re.search(r"sdkVersion:'(\d+)'", info)
+              target_match = re.search(r"targetSdkVersion:'(\d+)'", info)
               if not min_match or int(min_match.group(1)) > 30:
                   raise SystemExit(f"APK minimum SDK is missing or incompatible with Android 11 (API 30):\n{info}")
               if not target_match or int(target_match.group(1)) < 35:
