@@ -8,29 +8,117 @@ class SportsHubPage extends StatefulWidget {
 }
 class _SportsHubPageState extends State<SportsHubPage> {
  final _service=SportsDataService();
- String _sport='football'; List<SportsLeague> _leagues=[]; SportsLeague? _selected;
- SportsStandings? _standings; bool _busy=false; String? _error;
- @override void initState(){super.initState();_loadSport(_sport);}
- @override void dispose(){_service.dispose();super.dispose();}
+ String _sport = 'football';
+ List<SportsLeague> _leagues = [];
+ SportsLeague? _selected;
+ SportsStandings? _standings;
+ bool _busy = false;
+ String? _error;
+ int _requestGeneration = 0;
+
+ @override
+ void initState() {
+  super.initState();
+  _loadSport(_sport);
+ }
+
+ @override
+ void dispose() {
+  _requestGeneration++;
+  _service.dispose();
+  super.dispose();
+ }
+
  Future<void> _loadSport(String sport) async {
-  setState((){_sport=sport;_busy=true;_error=null;_standings=null;_selected=null;_leagues=[];});
-  try{
-   final leagues=await _service.loadLeagues(sport);var selected=leagues.first;
-   if(sport=='football'){for(final l in leagues){if(l.id==6){selected=l;break;}}}
-   if(!mounted)return;setState((){_leagues=leagues;_selected=selected;});
-   await _loadLeague(selected);
-  }catch(e){if(mounted)setState((){_error=e.toString();});}
-  finally{if(mounted)setState((){_busy=false;});}
+  final generation = ++_requestGeneration;
+  setState(() {
+   _sport = sport;
+   _busy = true;
+   _error = null;
+   _standings = null;
+   _selected = null;
+   _leagues = [];
+  });
+  try {
+   final leagues = await _service.loadLeagues(sport);
+   if (!mounted || generation != _requestGeneration) return;
+   if (leagues.isEmpty) {
+    throw const SportsApiException('برای این رشته ورزشی لیگ فعالی از منبع دریافت نشد.');
+   }
+   var selected = leagues.first;
+   if (sport == 'football') {
+    for (final league in leagues) {
+     if (league.id == 6) {
+      selected = league;
+      break;
+     }
+    }
+   }
+   setState(() {
+    _leagues = leagues;
+    _selected = selected;
+   });
+   await _loadLeague(selected, generation: generation);
+  } catch (error) {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
  }
- Future<void> _loadLeague(SportsLeague league) async {
-  setState((){_selected=league;_busy=true;_error=null;_standings=null;});
-  try{final value=await _service.loadStandings(_sport,league);if(mounted)setState((){_standings=value;});}
-  catch(e){if(mounted)setState((){_error=e.toString();});}
-  finally{if(mounted)setState((){_busy=false;});}
+
+ Future<void> _loadLeague(
+  SportsLeague league, {
+  int? generation,
+ }) async {
+  final request = generation ?? ++_requestGeneration;
+  if (!mounted || request != _requestGeneration) return;
+  setState(() {
+   _selected = league;
+   _busy = true;
+   _error = null;
+   _standings = null;
+  });
+  try {
+   final value = await _service.loadStandings(_sport, league);
+   if (mounted && request == _requestGeneration) {
+    setState(() => _standings = value);
+   }
+  } catch (error) {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
  }
+
  Future<void> _open(String url) async {
-  final ok=await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication);
-  if(!ok&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('بازکردن صفحه مرجع ممکن نشد.')));
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      !{'http', 'https'}.contains(uri.scheme.toLowerCase())) {
+   if (mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+     const SnackBar(content: Text('نشانی صفحه مرجع معتبر نیست.')),
+    );
+   }
+   return;
+  }
+  final opened = await launchUrl(
+   uri,
+   mode: LaunchMode.externalApplication,
+  );
+  if (!opened && mounted) {
+   ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('بازکردن صفحه مرجع ممکن نشد.')),
+   );
+  }
  }
  String? _flag(String? code){
   if(code==null||code.length!=2)return null;final c=code.toUpperCase();
