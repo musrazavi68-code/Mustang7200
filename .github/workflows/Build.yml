@@ -146,7 +146,7 @@ jobs:
               i = config_indexes[0]
               indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
               lines.insert(i + 1, indent + "versionCode = 3")
-          text = "\\n".join(lines) + "\\n"
+          text = "\n".join(lines) + "\n"
           if not any(line.strip() == "versionCode = 3" for line in lines):
               raise SystemExit("Could not force Android versionCode to 3")
           if "versionName = flutter.versionName" in text:
