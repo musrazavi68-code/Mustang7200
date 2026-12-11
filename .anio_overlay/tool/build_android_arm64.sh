@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-# ANIO single-APK ARM64 builder and verifier.
+# ANIO universal multi-ABI APK builder and verifier.
 # Usage: bash tool/build_android_arm64.sh [project-directory]
 PROJECT_DIR="${1:-.}"
 EXPECTED_PKG="${ANIO_EXPECTED_PACKAGE:-com.anio.app}"
@@ -17,7 +17,7 @@ for command in flutter python3 unzip sha256sum; do
   command -v "$command" >/dev/null 2>&1 || { echo "ERROR: missing command: $command" >&2; exit 1; }
 done
 
-echo "=== ANIO ARM64 build preflight ==="
+echo "=== ANIO multi-architecture build preflight ==="
 test -f pubspec.yaml || { echo "ERROR: pubspec.yaml missing" >&2; exit 1; }
 test -f android/app/src/main/AndroidManifest.xml || { echo "ERROR: AndroidManifest.xml missing" >&2; exit 1; }
 [[ "$BUILD_MODE" == "debug" || "$BUILD_MODE" == "release" ]] || { echo "ERROR: unsupported build mode: $BUILD_MODE" >&2; exit 1; }
@@ -48,9 +48,9 @@ if [[ "${ANIO_SECURITY_HARDENING_APPLIED:-0}" != "1" && -f tool/apply_security_h
   python3 tool/apply_security_hardening.py
 fi
 
-echo "=== Resolve dependencies and build one ARM64 APK ==="
+echo "=== Resolve dependencies and build one multi-architecture APK ==="
 flutter pub get
-BUILD_ARGS=(apk "--build-name=$EXPECTED_VERSION_NAME" "--build-number=$EXPECTED_VERSION_CODE" --target-platform android-arm64)
+BUILD_ARGS=(apk "--build-name=$EXPECTED_VERSION_NAME" "--build-number=$EXPECTED_VERSION_CODE" --target-platform android-arm,android-arm64,android-x64)
 if [[ "$BUILD_MODE" == "release" ]]; then BUILD_ARGS+=(--release); APK_NAME="app-release.apk"; else BUILD_ARGS+=(--debug); APK_NAME="app-debug.apk"; fi
 flutter build "${BUILD_ARGS[@]}"
 
@@ -67,13 +67,15 @@ with zipfile.ZipFile(apk) as z:
     if bad:
         raise SystemExit(f"Corrupt ZIP entry: {bad}")
     names = z.namelist()
-    arm = [n for n in names if n.startswith("lib/arm64-v8a/") and n.endswith(".so")]
-    other = [n for n in names if n.startswith("lib/") and n.endswith(".so") and not n.startswith("lib/arm64-v8a/")]
-if not arm:
-    raise SystemExit("ERROR: APK contains no arm64-v8a native libraries.")
-print(f"PASS: {len(arm)} ARM64 native libraries found.")
-if other:
-    print(f"INFO: {len(other)} additional native libraries are bundled.")
+    libs = [n for n in names if n.startswith("lib/") and n.endswith(".so")]
+    abis = sorted({n.split("/")[1] for n in libs if len(n.split("/")) > 2})
+required = {"arm64-v8a", "armeabi-v7a"}
+missing = sorted(required - set(abis))
+if missing:
+    raise SystemExit("ERROR: APK is missing required phone ABIs: " + ", ".join(missing))
+print("PASS: phone ABIs present: " + ", ".join(abis))
+if "x86_64" not in abis:
+    print("INFO: x86_64 libraries are optional for ARM-based phones.")
 PY
 
 BT_DIR="$(find "${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -102,7 +104,10 @@ if not ta or int(ta.group(1)) != int(target_sdk):
     raise SystemExit(f"ERROR: targetSdk mismatch: {ta.group(1) if ta else 'missing'}")
 if "application-label:'ANIO'" not in info:
     raise SystemExit("ERROR: launcher label ANIO missing")
-print(f"PASS: {actual_pkg} {actual_name}+{actual_code}; minSdk={mi.group(1)} targetSdk={ta.group(1)}")
+native = re.search(r"^native-code: (.+)$", info, re.MULTILINE)
+if not native or "'arm64-v8a'" not in native.group(1) or "'armeabi-v7a'" not in native.group(1):
+    raise SystemExit("ERROR: APK metadata must include arm64-v8a and armeabi-v7a")
+print(f"PASS: {actual_pkg} {actual_name}+{actual_code}; minSdk={mi.group(1)} targetSdk={ta.group(1)}; multi-ABI={native.group(1)}")
 PY
 "$AAPT" dump permissions "$APK_PATH" | tee apk-permissions.txt
 grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt || { echo "ERROR: INTERNET permission missing" >&2; exit 1; }
@@ -123,4 +128,4 @@ cp "$APK_PATH" "$FINAL_APK"
 "$APKSIGNER" verify --verbose "$FINAL_APK"
 sha256sum "$FINAL_APK" | tee Anio.apk.sha256
 ls -lh "$FINAL_APK"
-echo "SUCCESS: verified ARM64 APK: $FINAL_APK"
+echo "SUCCESS: verified multi-architecture APK: $FINAL_APK"
