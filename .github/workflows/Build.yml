@@ -126,23 +126,28 @@ jobs:
           if not gradle.exists():
               raise SystemExit("Expected Android Kotlin Gradle file is missing")
           text = gradle.read_text()
-          # Force the value regardless of the generated template or source archive.
-          # Some source variants carry versionCode=4003; leaving it untouched makes
-          # the APK metadata check fail even though pubspec says 0.2.1+3.
-          text, count = re.subn(
-              r"(?m)^(\\s*versionCode\\s*=\\s*)[^\\n]+$",
-              r"\\g<1>3",
-              text,
-              count=1,
-          )
-          if count == 0:
-              text, count = re.subn(
-                  r"(defaultConfig\\s*\\{)",
-                  r"\\1\\n        versionCode = 3",
-                  text,
-                  count=1,
-              )
-          if count != 1 or not re.search(r"(?m)^\\s*versionCode\\s*=\\s*3\\s*$", text):
+          # Set versionCode using line-based editing to avoid regex escaping issues.
+          lines = text.splitlines()
+          version_indexes = [
+              i for i, line in enumerate(lines)
+              if line.strip().startswith("versionCode")
+          ]
+          if version_indexes:
+              i = version_indexes[0]
+              indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+              lines[i] = indent + "versionCode = 3"
+          else:
+              config_indexes = [
+                  i for i, line in enumerate(lines)
+                  if line.strip() == "defaultConfig {"
+              ]
+              if not config_indexes:
+                  raise SystemExit("Could not locate defaultConfig block for versionCode")
+              i = config_indexes[0]
+              indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
+              lines.insert(i + 1, indent + "versionCode = 3")
+          text = "\\n".join(lines) + "\\n"
+          if not any(line.strip() == "versionCode = 3" for line in lines):
               raise SystemExit("Could not force Android versionCode to 3")
           if "versionName = flutter.versionName" in text:
               text = text.replace("versionName = flutter.versionName", 'versionName = "0.2.1"', 1)
