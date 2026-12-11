@@ -450,7 +450,7 @@ jobs:
           fi
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
 
-      - name: Verify Android APK installability
+      - name: Verify Android APK integrity and compatibility
         if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
         env:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
@@ -459,13 +459,13 @@ jobs:
         run: |
           OUT=build/app/outputs/flutter-apk
           APK_ARM64="$OUT/Anio-arm64.apk"
-          APK_EMULATOR="$OUT/Anio-x86_64.apk"
-          [[ -s "$APK_ARM64" && -s "$APK_EMULATOR" ]] || {
-            echo "::error::Separate ARM64 and x86_64 APK builds are required."
+          APK_X86_64="$OUT/Anio-x86_64.apk"
+          [[ -s "$APK_ARM64" && -s "$APK_X86_64" ]] || {
+            echo "::error::Separate ARM64 and x86_64 APK artifacts are required."
             ls -lh "$OUT" || true
             exit 1
           }
-          python3 - "$APK_ARM64" "$APK_EMULATOR" <<'PY'
+          python3 - "$APK_ARM64" "$APK_X86_64" <<'PY'
           import sys, zipfile
           expected = [(sys.argv[1], {"arm64-v8a"}), (sys.argv[2], {"x86_64"})]
           for apk, allowed in expected:
@@ -553,7 +553,7 @@ jobs:
             echo "- App label: ANIO"
             echo "- Version: 0.2.1 (base build number 3; split APK codes: ARM64 2003, x86_64 4003)"
             echo "- Minimum/target SDK: 24 / 36"
-            echo "- Emulator installation test: intentionally disabled"
+            echo "- Emulator stage: removed by request"
             echo "- Device APK artifact: arm64-v8a (Anio.apk)"
             echo "- ARM64 APK size: $(du -h "$OUT/Anio-arm64.apk" | cut -f1)"
             echo "- x86_64 APK size: $(du -h "$OUT/Anio-x86_64.apk" | cut -f1)"
