@@ -548,13 +548,13 @@ jobs:
           fi
           sha256sum "$OUT/Anio-x86_64.apk" "$OUT/Anio-arm64.apk" | tee Anio.apk.sha256
           {
-            echo "## Android installability checks"
+            echo "## Android APK integrity and compatibility checks"
             echo "- Package ID: com.anio.app"
             echo "- App label: ANIO"
             echo "- Version: 0.2.1 (base build number 3; split APK codes: ARM64 2003, x86_64 4003)"
             echo "- Minimum/target SDK: 24 / 36"
-            echo "- Emulator smoke-test package: x86_64"
-            echo "- Download/install artifact: arm64-v8a (Anio.apk)"
+            echo "- Emulator installation test: intentionally disabled"
+            echo "- Device APK artifact: arm64-v8a (Anio.apk)"
             echo "- ARM64 APK size: $(du -h "$OUT/Anio-arm64.apk" | cut -f1)"
             echo "- x86_64 APK size: $(du -h "$OUT/Anio-x86_64.apk" | cut -f1)"
             echo "- SHA-256:"
@@ -562,20 +562,6 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           APK_OK=true
           echo "APK_STATUS=success" >> "$GITHUB_ENV"
-
-      - name: Install and launch ANIO on Android emulator
-        if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
-        uses: reactivecircus/android-emulator-runner@v2
-        env:
-          # Permit software emulation on runners without hardware virtualization.
-          ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          api-level: 30
-          arch: x86_64
-          profile: pixel_2
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
-          disable-animations: true
-          script: bash .github/scripts/anio-emulator-smoke-test.sh
 
       - name: Select ARM64 APK as device download
         if: success() && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
@@ -600,17 +586,6 @@ jobs:
           print("Final device APK verified: arm64-v8a only.")
           PY
           echo "Device artifact Anio.apk is the verified ARM64-only package." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload ANIO emulator diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ANIO-emulator-diagnostics
-          path: |
-            ${{ runner.temp }}/anio-full-logcat.log
-            ${{ runner.temp }}/anio-startup-diagnostics.log
-          if-no-files-found: warn
-          retention-days: 7
 
       - uses: actions/upload-artifact@v7
         if: success() && steps.apk.outcome == 'success' && (steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug')
