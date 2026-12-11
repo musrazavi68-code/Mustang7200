@@ -190,9 +190,13 @@ jobs:
           echo "ANIO image and media repair revision: 2"
           flutter pub get
 
-      - name: Configure Maven Central mirror for secure-storage Android build
+      - name: Configure Flutter engine and Maven repositories
         working-directory: .
-        run: python3 .github/scripts/prepare_android_gradle_repositories.py
+        run: python3 .github/scripts/prepare_android_gradle_repositories.py src/mustang720
+
+      - name: Deep source, symbol, path, asset, XML and Android audit
+        working-directory: .
+        run: python3 .github/scripts/audit_anio_project.py src/mustang720
 
       - name: Automatic Dart repair and static analysis
         run: |

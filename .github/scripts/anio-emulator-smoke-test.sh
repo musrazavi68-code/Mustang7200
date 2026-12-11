@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-APK="${GITHUB_WORKSPACE:-$PWD}/src/mustang720/build/app/outputs/flutter-apk/Anio-x86_64.apk"
+APK="src/mustang720/build/app/outputs/flutter-apk/Anio.apk"
 FULL_LOG="$RUNNER_TEMP/anio-full-logcat.log"
 FILTERED_LOG="$RUNNER_TEMP/anio-startup-diagnostics.log"
 
