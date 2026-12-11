@@ -17,14 +17,14 @@ for path in candidates:
     text = path.read_text(encoding="utf-8")
     if MIRROR in text:
         continue
-    buildscript = re.search(r"buildscript\\s*\\{", text)
+    buildscript = re.search(r"buildscript\s*\{", text)
     if not buildscript:
         raise SystemExit(f"Expected buildscript block not found in {path}")
-    repositories = re.search(r"repositories\\s*\\{", text[buildscript.end():])
+    repositories = re.search(r"repositories\s*\{", text[buildscript.end():])
     if not repositories:
         raise SystemExit(f"Expected buildscript repositories block not found in {path}")
     insert_at = buildscript.end() + repositories.end()
-    text = text[:insert_at] + "\\n        " + MIRROR + text[insert_at:]
+    text = text[:insert_at] + "\n        " + MIRROR + text[insert_at:]
     path.write_text(text, encoding="utf-8")
     changed += 1
 
