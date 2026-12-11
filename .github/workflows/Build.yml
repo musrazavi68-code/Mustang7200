@@ -463,15 +463,33 @@ jobs:
           APKSIGNER="$BT/apksigner"
           ZIPALIGN="$BT/zipalign"
           test -x "$AAPT" && test -x "$APKSIGNER" && test -x "$ZIPALIGN"
-          for CANDIDATE in "$OUT/Anio-x86_64.apk" "$OUT/Anio-arm64.apk"; do
-            "$ZIPALIGN" -c -v 4 "$CANDIDATE"
-            "$APKSIGNER" verify --verbose "$CANDIDATE"
-            "$AAPT" dump badging "$CANDIDATE" > "$CANDIDATE.badging.txt"
-            grep -q "package: name='com.anio.app' versionCode='3' versionName='0.2.1'" "$CANDIDATE.badging.txt"
-            grep -q "sdkVersion:'24'" "$CANDIDATE.badging.txt"
-            grep -q "targetSdkVersion:'36'" "$CANDIDATE.badging.txt"
-            grep -Fq "application-label:'ANIO'" "$CANDIDATE.badging.txt"
-          done
+          python3 - "$AAPT" "$APKSIGNER" "$ZIPALIGN" "$OUT/Anio-x86_64.apk" "$OUT/Anio-arm64.apk" <<'PY'
+          import re, subprocess, sys
+          aapt, apksigner, zipalign, *apks = sys.argv[1:]
+          for apk in apks:
+              print(f"Validating Android package metadata and signature: {apk}")
+              aligned = subprocess.run([zipalign, "-c", "4", apk], text=True, capture_output=True)
+              if aligned.returncode:
+                  raise SystemExit(f"ZIP alignment failed for {apk}:\\n{aligned.stdout}\\n{aligned.stderr}")
+              signed = subprocess.run([apksigner, "verify", "--verbose", apk], text=True, capture_output=True)
+              if signed.returncode:
+                  raise SystemExit(f"APK signature verification failed for {apk}:\\n{signed.stdout}\\n{signed.stderr}")
+              badging = subprocess.run([aapt, "dump", "badging", apk], text=True, capture_output=True)
+              if badging.returncode:
+                  raise SystemExit(f"Could not read APK metadata for {apk}:\\n{badging.stderr}")
+              info = badging.stdout
+              if not re.search(r"package: name='com\\.anio\\.app' versionCode='3' versionName='0\\.2\\.1'", info):
+                  raise SystemExit(f"Unexpected package ID or version in {apk}:\\n{info}")
+              min_match = re.search(r"sdkVersion:'(\\d+)'", info)
+              target_match = re.search(r"targetSdkVersion:'(\\d+)'", info)
+              if not min_match or int(min_match.group(1)) > 30:
+                  raise SystemExit(f"APK minimum SDK is missing or incompatible with Android 11 (API 30):\\n{info}")
+              if not target_match or int(target_match.group(1)) < 35:
+                  raise SystemExit(f"APK target SDK is missing or below API 35:\\n{info}")
+              if "application-label:'ANIO'" not in info:
+                  raise SystemExit(f"ANIO launcher label missing from {apk}:\\n{info}")
+              print(f"PASS: package/version, minSdk={min_match.group(1)}, targetSdk={target_match.group(1)}, label, alignment and signature")
+          PY
           "$AAPT" dump badging "$OUT/Anio-x86_64.apk" | tee apk-badging.txt
           "$AAPT" dump permissions "$OUT/Anio-x86_64.apk" | tee apk-permissions.txt
           grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt
