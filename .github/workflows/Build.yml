@@ -185,12 +185,12 @@ jobs:
           from pathlib import Path
 
           text = Path("pubspec.yaml").read_text(encoding="utf-8")
-          match = re.search(r"(?m)^version:\\s*(\\d+\\.\\d+\\.\\d+)\\+(\\d+)\\s*$", text)
+          match = re.search(r"(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$", text)
           if not match:
               raise SystemExit("::error::pubspec.yaml must contain version: MAJOR.MINOR.PATCH+BUILD")
           app_version = match.group(1)
           tag = os.environ.get("GITHUB_REF_NAME", "")
-          if not re.fullmatch(r"v\\d+\\.\\d+\\.\\d+", tag):
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
               raise SystemExit(f"::error::Invalid release tag format: {tag}; expected vMAJOR.MINOR.PATCH")
           if tag != f"v{app_version}":
               raise SystemExit(f"::error::Tag {tag} does not match app version v{app_version}; update the ANIO version before tagging.")
