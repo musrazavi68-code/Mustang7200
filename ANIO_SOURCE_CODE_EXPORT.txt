@@ -4276,3 +4276,1288 @@ bool matchesAnioPortal({
   }
 }
 
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/extra/weather_payload_validator.dart
+==========================================================================================
+bool _isValidIsoTimestamp(Object? value) {
+  if (value is! String || DateTime.tryParse(value) == null) return false;
+  final match = RegExp(r'^([0-9]{4})-([0-9]{2})-([0-9]{2})').firstMatch(value);
+  if (match == null) return false;
+  final year = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final day = int.parse(match.group(3)!);
+  final date = DateTime(year, month, day);
+  return date.year == year && date.month == month && date.day == day;
+}
+
+/// Validates the parallel arrays returned by the Open-Meteo forecast API
+/// before the UI indexes them. A malformed/partial response is shown as an
+/// error state instead of crashing the weather screen.
+bool isValidOpenMeteoPayload(Object? value) {
+  if (value is! Map) return false;
+  final current = value['current'];
+  final hourly = value['hourly'];
+  final daily = value['daily'];
+  if (current is! Map || hourly is! Map || daily is! Map) return false;
+
+  const currentFields = [
+    'temperature_2m',
+    'apparent_temperature',
+    'relative_humidity_2m',
+    'wind_speed_10m',
+    'precipitation',
+  ];
+  if (!currentFields.every((field) => current[field] is num)) return false;
+
+  bool hasParallelLists(Map section, List<String> fields,
+      {required int minimumTimeLength}) {
+    final values = fields.map((field) => section[field]).toList();
+    if (values.any((entry) => entry is! List)) return false;
+    final lists = values.cast<List>();
+    final length = lists.first.length;
+    if (length == 0 || lists.any((list) => list.length != length)) {
+      return false;
+    }
+    final times = lists.first;
+    if (times.any((time) =>
+        time is! String ||
+        time.length < minimumTimeLength ||
+        !_isValidIsoTimestamp(time))) {
+      return false;
+    }
+    return lists.skip(1).every((list) => list.every((item) => item is num));
+  }
+
+  return hasParallelLists(
+        hourly,
+        ['time', 'temperature_2m', 'precipitation_probability'],
+        minimumTimeLength: 16,
+      ) &&
+      hasParallelLists(
+        daily,
+        [
+          'time',
+          'temperature_2m_min',
+          'temperature_2m_max',
+          'precipitation_probability_max',
+        ],
+        minimumTimeLength: 10,
+      );
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/home/anio_dashboard.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+
+import '../ai/ai_summary_page.dart';
+import '../assistant/news_assistant_panel.dart';
+import '../extra/extra_hub.dart';
+import '../games/game_center_page.dart';
+import '../news/article_image.dart';
+import '../news/article_page.dart';
+import '../news/news_page.dart';
+import '../news/news_service.dart';
+import '../sports/sports_hub_page.dart';
+import '../sports/trending_media_panel.dart';
+
+const _ink = Color(0xFF07111F);
+const _surface = Color(0xFF101F32);
+const _surfaceRaised = Color(0xFF172B43);
+const _line = Color(0xFF29435F);
+const _cyan = Color(0xFF42D8F5);
+const _muted = Color(0xFF9BB0C8);
+
+/// ANIO editorial dashboard: a more magazine-like alternative to the
+/// original tile dashboard. It continues to use the existing Article model
+/// and newsService; no parallel news store is introduced.
+class AnioDashboardPage extends StatefulWidget {
+  const AnioDashboardPage({super.key});
+
+  @override
+  State<AnioDashboardPage> createState() => _AnioDashboardPageState();
+}
+
+class _AnioDashboardPageState extends State<AnioDashboardPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  String? _category;
+  int _take = 12;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _open(Widget page) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  String _clean(String value) => value
+      .toLowerCase()
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('\u200c', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  List<dynamic> _filtered(List<dynamic> source) {
+    final q = _clean(_query);
+    return source.where((article) {
+      if (_category != null && article.category != _category) return false;
+      if (q.isEmpty) return true;
+      return _clean('${article.title} ${article.content} ${article.category} ${article.feedTitle}')
+          .contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: _ink,
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: newsService,
+              builder: (context, _) {
+                final all = newsService.personalizedTrending.toList();
+                final filtered = _filtered(all);
+                final categories = all
+                    .map((a) => a.category as String)
+                    .where((c) => c.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+
+                return RefreshIndicator(
+                  color: _cyan,
+                  backgroundColor: _surfaceRaised,
+                  onRefresh: () async {
+                    if (!newsService.refreshing) await newsService.refresh();
+                  },
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 26),
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            _header(all.length),
+                            const SizedBox(height: 18),
+                            _leadPanel(all),
+                            const SizedBox(height: 18),
+                            const NewsAssistantPanel(),
+                            const SizedBox(height: 18),
+                            _sectionTitle('نبض خبرها', 'رسانه‌های پربازدید'),
+                            const SizedBox(height: 10),
+                            if (all.isNotEmpty)
+                              SizedBox(
+                                height: 190,
+                                child: TrendingMediaPanel(
+                                  articles: all.take(8).toList(),
+                                  onArticleTap: (a) => _open(ArticlePage(a)),
+                                ),
+                              )
+                            else
+                              _empty('هنوز خبری دریافت نشده است. صفحه را پایین بکشید تا منابع تازه‌سازی شوند.'),
+                            const SizedBox(height: 22),
+                            _sectionTitle('جریان خبر', '${filtered.length} خبر'),
+                            const SizedBox(height: 10),
+                            _searchBox(),
+                            const SizedBox(height: 10),
+                            if (categories.isNotEmpty)
+                              SizedBox(
+                                height: 42,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    _categoryChip('همه', _category == null,
+                                        () => setState(() { _category = null; _take = 12; })),
+                                    for (final c in categories)
+                                      _categoryChip(c, _category == c,
+                                          () => setState(() { _category = c; _take = 12; })),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 12),
+                            if (filtered.isEmpty)
+                              _empty('موردی با این جست‌وجو یا دسته‌بندی پیدا نشد.')
+                            else
+                              _editorialList(filtered.take(_take).toList()),
+                            if (filtered.length > _take)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 14),
+                                child: OutlinedButton(
+                                  onPressed: () => setState(() => _take += 12),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _cyan,
+                                    side: const BorderSide(color: _line),
+                                  ),
+                                  child: const Text('نمایش خبرهای بیشتر'),
+                                ),
+                              ),
+                            const SizedBox(height: 22),
+                            _quickLinks(),
+                            const SizedBox(height: 18),
+                            _dailyNote(),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+  Widget _header(int count) => Row(
+        children: [
+          Container(
+            width: 43,
+            height: 43,
+            decoration: BoxDecoration(
+              color: _cyan.withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _cyan.withValues(alpha: .35)),
+            ),
+            child: const Icon(Icons.bolt_rounded, color: _cyan, size: 27),
+          ),
+          const SizedBox(width: 11),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ANIO', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                Text('خبرها، یک‌جا؛ روشن و هوشمند', style: TextStyle(color: _muted, fontSize: 10)),
+              ],
+            ),
+          ),
+          _headerButton(Icons.auto_awesome_rounded, 'خلاصه هوشمند',
+              () => _open(const AiSummaryPage())),
+          const SizedBox(width: 5),
+          _headerButton(Icons.widgets_rounded, 'امکانات',
+              () => _open(const ExtraHubPage())),
+        ],
+      );
+
+  Widget _headerButton(IconData icon, String label, VoidCallback onTap) =>
+      IconButton(
+        tooltip: label,
+        onPressed: onTap,
+        icon: Icon(icon, color: Colors.white70),
+      );
+
+  Widget _leadPanel(List<dynamic> articles) {
+    final lead = articles.isEmpty ? null : articles.first;
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(23),
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF173B59), Color(0xFF102236), Color(0xFF0D1929)],
+        ),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: _cyan, borderRadius: BorderRadius.circular(20)),
+                child: const Text('نمای اول', style: TextStyle(color: _ink, fontWeight: FontWeight.w900, fontSize: 10)),
+              ),
+              const Spacer(),
+              Text('${articles.length} خبر آماده', style: const TextStyle(color: _muted, fontSize: 10)),
+            ],
+          ),
+          const SizedBox(height: 13),
+          if (lead == null)
+            const Text('به ANIO خوش آمدید', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900))
+          else
+            InkWell(
+              onTap: () => _open(ArticlePage(lead)),
+              borderRadius: BorderRadius.circular(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: SizedBox(
+                      height: 174,
+                      width: double.infinity,
+                      child: ArticleImage(imageUrl: lead.image as String?, articleUrl: lead.link as String),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(lead.category, style: const TextStyle(color: _cyan, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 5),
+                  Text(lead.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.5, fontWeight: FontWeight.w900)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 13),
+          Row(
+            children: [
+              const Icon(Icons.bubble_chart_rounded, color: _cyan, size: 17),
+              const SizedBox(width: 6),
+              const Expanded(child: Text('دستیار خبری آماده پاسخ‌گویی است', style: TextStyle(color: _muted, fontSize: 10))),
+              TextButton(onPressed: () => _open(const NewsPage()),
+                  child: const Text('همه خبرها', style: TextStyle(color: _cyan))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, String trailing) => Row(
+        children: [
+          Container(width: 4, height: 19, decoration: BoxDecoration(color: _cyan, borderRadius: BorderRadius.circular(4))),
+          const SizedBox(width: 8),
+          Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+          const Spacer(),
+          Text(trailing, style: const TextStyle(color: _muted, fontSize: 10)),
+        ],
+      );
+
+  Widget _searchBox() => TextField(
+        controller: _search,
+        onChanged: (value) => setState(() { _query = value; _take = 12; }),
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: 'جست‌وجو در عنوان، متن و دسته خبر...',
+          hintStyle: const TextStyle(color: _muted, fontSize: 11),
+          prefixIcon: const Icon(Icons.search_rounded, color: _cyan),
+          filled: true,
+          fillColor: _surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: const BorderSide(color: _line)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: const BorderSide(color: _line)),
+        ),
+      );
+
+  Widget _categoryChip(String label, bool selected, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: 7),
+        child: ChoiceChip(
+          label: Text(label, style: TextStyle(color: selected ? _ink : Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+          selected: selected,
+          showCheckmark: false,
+          selectedColor: _cyan,
+          backgroundColor: _surfaceRaised,
+          side: const BorderSide(color: _line),
+          onSelected: (_) => onTap(),
+        ),
+      );
+
+  Widget _editorialList(List<dynamic> articles) => Column(
+        children: [
+          for (var i = 0; i < articles.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _newsRow(articles[i], i),
+            ),
+        ],
+      );
+
+  Widget _newsRow(dynamic article, int index) => Material(
+        color: _surface,
+        borderRadius: BorderRadius.circular(17),
+        child: InkWell(
+          onTap: () => _open(ArticlePage(article)),
+          borderRadius: BorderRadius.circular(17),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: _line.withValues(alpha: .75))),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(width: index % 4 == 0 ? 112 : 88, height: 86,
+                      child: ArticleImage(imageUrl: article.image as String?, articleUrl: article.link as String)),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(article.category, style: const TextStyle(color: _cyan, fontSize: 9, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 5),
+                      Text(article.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 5),
+                      Text(article.feedTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: _muted, fontSize: 9)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_left_rounded, color: _muted),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _empty(String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(17), border: Border.all(color: _line)),
+        child: Text(message, textAlign: TextAlign.center, style: const TextStyle(color: _muted, height: 1.6, fontSize: 12)),
+      );
+
+  Widget _quickLinks() => Wrap(
+        spacing: 9,
+        runSpacing: 9,
+        children: [
+          _quick(Icons.emoji_events_rounded, 'ورزش', () => _open(const SportsHubPage())),
+          _quick(Icons.sports_esports_rounded, 'بازی‌ها', () => _open(const GameCenterPage())),
+          _quick(Icons.auto_awesome_rounded, 'خلاصه AI', () => _open(const AiSummaryPage())),
+          _quick(Icons.widgets_rounded, 'همه امکانات', () => _open(const ExtraHubPage())),
+          _quick(Icons.newspaper_rounded, 'فهرست خبرها', () => _open(const NewsPage())),
+        ],
+      );
+
+  Widget _quick(IconData icon, String label, VoidCallback onTap) => ActionChip(
+        avatar: Icon(icon, color: _cyan, size: 17),
+        label: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)),
+        backgroundColor: _surfaceRaised,
+        side: const BorderSide(color: _line),
+        onPressed: onTap,
+      );
+
+  Widget _dailyNote() => Container(
+        padding: const EdgeInsets.all(17),
+        decoration: BoxDecoration(color: const Color(0xFF172B36), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF426A68))),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [Icon(Icons.wb_sunny_rounded, color: Color(0xFFFFC56B), size: 18), SizedBox(width: 7), Text('مکث روزانه', style: TextStyle(color: Color(0xFFFFD18B), fontWeight: FontWeight.w900, fontSize: 12))]),
+            SizedBox(height: 9),
+            Text('فَإِنَّ مَعَ الْعُسْرِ يُسْرًا', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900, height: 1.7)),
+            Text('پس بی‌تردید با دشواری، آسانی است. (سوره شرح، آیه ۶)', style: TextStyle(color: Color(0xFFB8C9C8), fontSize: 11, height: 1.7)),
+          ],
+        ),
+      );
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/news/article_media_utils.dart
+==========================================================================================
+/// Builds a safe publisher favicon URL for the article image fallback.
+/// Only HTTPS publisher URLs are accepted.
+String? publisherFaviconUrl(String articleUrl) {
+  final uri = Uri.tryParse(articleUrl.trim());
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.scheme.toLowerCase() != 'https' ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return Uri.https('www.google.com', '/s2/favicons', {
+    'domain': uri.host,
+    'sz': '128',
+  }).toString();
+}
+
+/// Resolves a feed image URL against its publisher URL.
+/// Returns null for malformed, credential-bearing, or non-HTTPS URLs.
+String? resolveArticleMediaUrl(String? rawUrl, String articleUrl) {
+  final raw = rawUrl?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  final base = Uri.tryParse(articleUrl.trim());
+  final parsed = Uri.tryParse(raw);
+  if (base == null || parsed == null || !base.hasAuthority) return null;
+  final resolved = parsed.hasScheme ? parsed : base.resolveUri(parsed);
+  if (!resolved.hasAuthority ||
+      resolved.scheme.toLowerCase() != 'https' ||
+      resolved.host.isEmpty ||
+      resolved.userInfo.isNotEmpty) {
+    return null;
+  }
+  return resolved.toString();
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/news/news_category_style.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+
+/// Stable visual taxonomy for ANIO news cards.
+/// Explicit feed categories take precedence; content scoring is only a fallback.
+class NewsCategoryStyle {
+  final String key;
+  final String label;
+  final Color color;
+
+  const NewsCategoryStyle(this.key, this.label, this.color);
+
+  static const sports = NewsCategoryStyle('sports', 'ورزشی', Color(0xFFB7FF24));
+  static const technology = NewsCategoryStyle('technology', 'فناوری', Color(0xFF27E3C2));
+  static const culture = NewsCategoryStyle('culture', 'فرهنگی و هنری', Color(0xFFB77BFF));
+  static const politics = NewsCategoryStyle('politics', 'سیاسی', Color(0xFF080B12));
+  static const social = NewsCategoryStyle('social', 'اجتماعی', Color(0xFFFFD52A));
+  static const jobs = NewsCategoryStyle('jobs', 'استخدامی', Color(0xFFF2F6FF));
+  static const economy = NewsCategoryStyle('economy', 'اقتصادی', Color(0xFFFFA64D));
+  static const health = NewsCategoryStyle('health', 'سلامت', Color(0xFFFF7185));
+  static const science = NewsCategoryStyle('science', 'علمی', Color(0xFF7C9CFF));
+  static const entertainment = NewsCategoryStyle('entertainment', 'سرگرمی', Color(0xFFFF7BC8));
+  static const environment = NewsCategoryStyle('environment', 'محیط زیست', Color(0xFF7ED957));
+  static const international = NewsCategoryStyle('international', 'بین‌الملل', Color(0xFF9BAFC8));
+  static const general = NewsCategoryStyle('general', 'عمومی', Color(0xFF55B8FF));
+
+  static const List<NewsCategoryStyle> all = [
+    sports, technology, culture, politics, social, jobs, economy, health,
+    science, entertainment, environment, international, general,
+  ];
+
+  static String _normalise(String value) => value
+      .toLowerCase()
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('ۀ', 'ه')
+      .replaceAll('ة', 'ه')
+      .replaceAll(RegExp(r'[ًٌٍَُِّْـ]'), '')
+      .replaceAll(RegExp(r'[^\u0600-\u06FFa-z0-9]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  static const Map<String, List<String>> _aliases = {
+    'sports': ['ورزشی', 'ورزش', 'sports', 'sport', 'football', 'soccer', 'فوتبال', 'فوتسال', 'والیبال', 'بسکتبال'],
+    'technology': ['فناوری', 'تکنولوژی', 'دیجیتال', 'هوش مصنوعی', 'نرم افزار', 'سخت افزار', 'موبایل', 'اینترنت', 'technology', 'tech', 'ai'],
+    'culture': ['فرهنگی', 'فرهنگ', 'هنر', 'هنری', 'سینما', 'موسیقی', 'کتاب', 'تئاتر', 'culture', 'arts'],
+    'politics': ['سیاسی', 'سیاست', 'دولت', 'مجلس', 'انتخابات', 'دیپلماسی', 'politics', 'government', 'election'],
+    'social': ['اجتماعی', 'جامعه', 'شهری', 'حوادث', 'آسیب اجتماعی', 'social', 'society', 'community'],
+    'jobs': ['استخدامی', 'استخدام', 'کاریابی', 'فرصت شغلی', 'بازار کار', 'jobs', 'careers', 'employment'],
+    'economy': ['اقتصادی', 'اقتصاد', 'بورس', 'بازار', 'ارز', 'بانک', 'تورم', 'economy', 'business', 'finance', 'market'],
+    'health': ['سلامت', 'پزشکی', 'درمان', 'بهداشت', 'بیمارستان', 'health', 'medical'],
+    'science': ['علمی', 'علم', 'پژوهش', 'دانشگاه', 'فضا', 'نجوم', 'science', 'research', 'education'],
+    'entertainment': ['سرگرمی', 'طنز', 'چهره ها', 'تلویزیون', 'شو', 'entertainment'],
+    'environment': ['محیط زیست', 'آلودگی', 'اقلیم', 'آب و هوا', 'طبیعت', 'environment', 'climate'],
+    'international': ['بین الملل', 'جهان', 'خارجی', 'منطقه', 'world', 'international', 'global'],
+  };
+
+  static const Map<String, List<String>> _keywords = {
+    'sports': ['مسابقه', 'لیگ', 'قهرمان', 'گل', 'بازیکن', 'مربی', 'تیم ملی', 'ورزشکار', 'فدراسیون', 'والیبال', 'بسکتبال', 'فوتبال', 'فوتسال'],
+    'technology': ['فناوری', 'هوش مصنوعی', 'گوشی', 'موبایل', 'پردازنده', 'نرم افزار', 'سخت افزار', 'اپلیکیشن', 'اینترنت', 'ربات', 'تراشه', 'سایبری'],
+    'culture': ['فیلم', 'سینما', 'بازیگر', 'کارگردان', 'نمایشگاه', 'هنرمند', 'کتاب', 'نویسنده', 'موسیقی', 'کنسرت', 'تئاتر'],
+    'politics': ['رئیس جمهور', 'وزیر', 'مجلس', 'دولت', 'انتخابات', 'تحریم', 'مذاکره', 'سیاست خارجی', 'مصوبه', 'سفیر'],
+    'social': ['جامعه', 'شهروند', 'شهرداری', 'مدرسه', 'دانش آموز', 'خانواده', 'حادثه', 'آتش سوزی', 'ترافیک', 'خدمات شهری'],
+    'jobs': ['استخدام', 'آگهی شغلی', 'فرصت شغلی', 'حقوق و دستمزد', 'کارمند', 'نیروی کار', 'کاریابی', 'مصاحبه شغلی'],
+    'economy': ['اقتصاد', 'تورم', 'بورس', 'سهام', 'دلار', 'طلا', 'قیمت', 'بانک مرکزی', 'صادرات', 'واردات', 'بازار'],
+    'health': ['سلامت', 'بیماری', 'درمان', 'دارو', 'پزشک', 'بیمارستان', 'واکسیناسیون', 'بهداشت'],
+    'science': ['پژوهش', 'دانشمند', 'آزمایشگاه', 'اکتشاف', 'نجوم', 'فضاپیما', 'دانشگاه', 'علمی'],
+    'entertainment': ['سرگرمی', 'طنز', 'تلویزیون', 'سلبریتی', 'مسابقه تلویزیونی'],
+    'environment': ['محیط زیست', 'آلودگی هوا', 'خشکسالی', 'بارندگی', 'اقلیم', 'جنگل', 'حیات وحش'],
+    'international': ['سازمان ملل', 'کاخ سفید', 'اتحادیه اروپا', 'خاورمیانه', 'کشورهای جهان', 'روابط خارجی'],
+  };
+
+  static bool _containsPhrase(String text, String phrase) =>
+      (' $text ').contains(' $phrase ');
+
+  static NewsCategoryStyle forArticle({
+    required String category,
+    required String title,
+    required String content,
+    required String feedId,
+  }) {
+    final explicit = _normalise(category);
+    for (final style in all.where((item) => item.key != 'general')) {
+      final aliases = _aliases[style.key]!;
+      if (aliases.any((alias) {
+        final needle = _normalise(alias);
+        return explicit == needle || _containsPhrase(explicit, needle);
+      })) return style;
+    }
+
+    final titleText = _normalise(title);
+    final bodyText = _normalise(content);
+    final sourceText = _normalise(feedId);
+    final scores = <String, int>{};
+    for (final entry in _keywords.entries) {
+      var score = 0;
+      for (final keyword in entry.value) {
+        final needle = _normalise(keyword);
+        if (needle.isEmpty) continue;
+        if (_containsPhrase(titleText, needle)) score += 4;
+        if (_containsPhrase(bodyText, needle)) score += 1;
+        if (_containsPhrase(sourceText, needle)) score += 2;
+      }
+      scores[entry.key] = score;
+    }
+    final ranked = scores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    if (ranked.isNotEmpty && ranked.first.value >= 4 &&
+        (ranked.length == 1 || ranked.first.value > ranked[1].value)) {
+      return all.firstWhere((style) => style.key == ranked.first.key);
+    }
+    return general;
+  }
+}
+
+/// Thin, accessible category outline around an existing news card.
+class NewsCategoryFrame extends StatelessWidget {
+  final String category;
+  final String title;
+  final String content;
+  final String feedId;
+  final Widget child;
+
+  const NewsCategoryFrame({
+    super.key,
+    required this.category,
+    required this.title,
+    required this.content,
+    required this.feedId,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = NewsCategoryStyle.forArticle(
+      category: category,
+      title: title,
+      content: content,
+      feedId: feedId,
+    );
+    final radius = BorderRadius.circular(18);
+    return Container(
+      padding: const EdgeInsets.all(1.25),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: style.color, width: 1.25),
+        boxShadow: [
+          BoxShadow(
+            color: (style.key == 'politics' ? Colors.white : style.color).withOpacity(0.16),
+            blurRadius: 7,
+            spreadRadius: 0.15,
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: child,
+      ),
+    );
+  }
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/sports/sports_data_service.dart
+==========================================================================================
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+const _api='https://web-api.varzesh3.com', _site='https://www.varzesh3.com';
+class SportsApiException implements Exception { final String message; const SportsApiException(this.message); @override String toString()=>message; }
+class SportsLeague { final int id; final String name; const SportsLeague(this.id,this.name); }
+class SportsStandingRow {
+ final int rank; final String name; final int? teamId,played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange,setsWon,setsLost,totalPointsScored,totalPointsConceded;
+ final String form; final String? logoUrl,countryCode;
+ const SportsStandingRow({required this.rank,required this.name,this.teamId,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange,this.setsWon,this.setsLost,this.totalPointsScored,this.totalPointsConceded});
+ factory SportsStandingRow.fromJson(Map<String,dynamic> j,int fallback) {
+  int? n(dynamic v)=>v is num?v.toInt():int.tryParse('$v');
+  String? s(List<String> keys){for(final k in keys){final v=j[k];if(v is String&&v.trim().isNotEmpty)return v.trim();}return null;}
+  final recent=j['recentMatches'];
+  final form=recent is List?recent.map((e){final t=e is Map?e['resultType']:null;return t==1?'W':t==2?'L':t==3?'D':'';}).join():'';
+  return SportsStandingRow(rank:n(j['rank'])??fallback,teamId:n(j['id'])??n(j['teamId']),name:s(['name','title','teamName'])??'تیم بدون نام',
+   played:n(j['played']),won:n(j['wins']),drawn:n(j['draws']),lost:n(j['losses']),goalsFor:n(j['goalFor']),goalsAgainst:n(j['goalAgainst']),
+   goalDifference:n(j['goalDifference']),points:n(j['points']),form:form,logoUrl:s(['logoUrl','logo','imageUrl','image']),
+   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']),
+   setsWon:n(j['setsWon'])??n(j['setWins'])??n(j['totalSetsWon']),setsLost:n(j['setsLost'])??n(j['setLosses'])??n(j['totalSetsLost']),
+   totalPointsScored:n(j['totalPointsScored'])??n(j['pointsScored'])??n(j['scored']),totalPointsConceded:n(j['totalPointsConceded'])??n(j['pointsConceded'])??n(j['conceded']));
+ }
+}
+class SportsStandingGroup { final String title; final List<SportsStandingRow> rows; const SportsStandingGroup(this.title,this.rows); }
+class SportsStandings { final String leagueName; final String? updatedAt; final String pageUrl; final List<SportsStandingGroup> groups; const SportsStandings({required this.leagueName,required this.updatedAt,required this.pageUrl,required this.groups}); }
+class SportsMediaItem { final String id,title,url,type; final String? imageUrl,views,publishedAt; const SportsMediaItem({required this.id,required this.title,required this.url,required this.type,this.imageUrl,this.views,this.publishedAt}); }
+
+class SportsDataService {
+ SportsDataService({http.Client? client}):_client=client??http.Client();
+ final http.Client _client;
+ static const sports={'football':'فوتبال','volleyball':'والیبال','basketball':'بسکتبال','futsal':'فوتسال','handball':'هندبال'};
+ static const _seeds={'volleyball':33,'basketball':32,'futsal':27,'handball':4};
+ Future<dynamic> _get(String path,{Map<String,String>? query}) async {
+  final base=Uri.parse(_api);final parsed=Uri.parse(path);final uri=parsed.hasScheme?parsed:(base.resolve(path)).replace(queryParameters:query);
+  try {
+   final headers=<String,String>{'Accept':'application/json, text/plain, */*','Accept-Language':'fa-IR,fa;q=0.9,en;q=0.8'};
+   if(!kIsWeb){headers['Origin']=_site;headers['Referer']='$_site/';}
+   final r=await _client.get(uri,headers:headers).timeout(const Duration(seconds:18));
+   if(r.statusCode!=200)throw SportsApiException('سرویس ورزش سه پاسخ HTTP ${r.statusCode} داد.');
+   return jsonDecode(utf8.decode(r.bodyBytes));
+  } on SportsApiException { rethrow; } catch(e){throw SportsApiException('دریافت اطلاعات ورزشی ناموفق بود: $e');}
+ }
+ Future<List<SportsLeague>> loadLeagues(String sport) async {
+  dynamic data;
+  if(sport=='football'){data=await _get('/v2.0/football/leagues');}
+  else {final seed=_seeds[sport];if(seed==null)throw const SportsApiException('این رشته پشتیبانی نمی‌شود.');final v=await _get('/v2.0/$sport/leagues/$seed');data=v is Map?v['leagues']:null;}
+  if(data is! List)throw const SportsApiException('فهرست لیگ‌ها در پاسخ منبع وجود ندارد.');
+  final out=<SportsLeague>[];
+  for(final x in data){if(x is! Map)continue;final raw=x['id'];final id=raw is num?raw.toInt():int.tryParse('$raw');final name=(x['name']??x['title']??'').toString().trim();if(id!=null&&name.isNotEmpty)out.add(SportsLeague(id,name));}
+  if(out.isEmpty)throw const SportsApiException('لیگی برای این رشته دریافت نشد.');return out;
+ }
+ Future<SportsStandings> loadStandings(String sport,SportsLeague league) async {
+  final view=await _get('/v2.0/$sport/leagues/${league.id}');
+  if(view is! Map)throw const SportsApiException('ساختار صفحه لیگ معتبر نیست.');
+  String? href;final tabs=view['tabs'];
+  if(tabs is List){for(final tab in tabs){if(tab is! Map||tab['_links'] is! List)continue;for(final link in tab['_links'] as List){if(link is! Map)continue;final u=(link['href']??'').toString();if(RegExp(r'/(standing(/live)?|multi-standing)$').hasMatch(u)){href=u;break;}}if(href!=null)break;}}
+  if(href==null)throw const SportsApiException('جدول رده‌بندی برای این لیگ در منبع پیدا نشد.');
+  final data=await _get(href);final groups=<SportsStandingGroup>[];
+  List<SportsStandingRow> rows(dynamic list){if(list is! List)return const [];return [for(var i=0;i<list.length;i++)if(list[i] is Map)SportsStandingRow.fromJson(Map<String,dynamic>.from(list[i] as Map),i+1)];}
+  if(data is Map&&data['standings'] is List){for(final g in data['standings'] as List){if(g is Map)groups.add(SportsStandingGroup((g['title']??'گروه').toString(),rows(g['teams'])));}}
+  else if(data is Map){groups.add(SportsStandingGroup('جدول اصلی',rows(data['teams'])));}
+  if(groups.every((g)=>g.rows.isEmpty))throw const SportsApiException('جدول دریافت شد اما ردیف قابل‌نمایشی نداشت.');
+  final raw=view['link'];final page=raw is String&&raw.startsWith('http')?raw:'$_site/league/${league.id}';
+  return SportsStandings(leagueName:(view['name']??league.name).toString(),updatedAt:view['persianLastModified']?.toString(),pageUrl:page,groups:groups);
+ }
+ Future<String?> loadArticleText(int newsId) async {
+  final payload=await _get('/v1.0/news/$newsId');
+  if(payload is! Map)return null;
+  final body=payload['body']??payload['text']??payload['shortDescription'];
+  if(body==null)return null;
+  final value=body.toString().trim();
+  return value.isEmpty?null:value;
+ }
+ Future<List<SportsMediaItem>> loadMostReadNews({int take=8}) async {
+  final d=await _get('/v1.0/news/archive/most-visited',query:{'skip':'0','take':'$take'});final items=d is Map?d['items']:null;if(items is! List)return const [];
+  return [for(final x in items)if(x is Map&&x['id']!=null)SportsMediaItem(id:'${x['id']}',title:(x['title']??'خبر ورزشی').toString(),url:_safe(x['link'])??'$_site/news/${x['id']}',type:'news',imageUrl:_image(x),views:x['viewCountHumanReadable']?.toString(),publishedAt:x['persianPublishedOn']?.toString())];
+ }
+ Future<List<SportsMediaItem>> loadVideos({int take=8}) async {
+  final d=await _get('/v1.0/videos',query:{'skip':'0','take':'$take'});final items=d is Map?d['items']:null;if(items is! List)return const [];
+  return [for(final x in items)if(x is Map&&x['id']!=null)SportsMediaItem(id:'${x['id']}',title:(x['title']??'ویدئوی ورزشی').toString(),url:'https://video.varzesh3.com/video/${x['id']}',type:'video',imageUrl:_image(x),views:x['viewCountHumanReadable']?.toString(),publishedAt:x['persianPublishedOn']?.toString())];
+ }
+ String? _image(Map x){for(final k in const ['thumbnailUrl','thumbnail','poster','imageUrl','image','cover']){final u=_safe(x[k]);if(u!=null)return u;}return null;}
+ String? _safe(dynamic v){if(v is! String||v.trim().isEmpty)return null;final u=Uri.tryParse(v.trim());if(u==null||!{'http','https'}.contains(u.scheme))return null;return u.toString();}
+ void dispose()=>_client.close();
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/sports/sports_hub_page.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'sports_data_service.dart';
+
+class SportsHubPage extends StatefulWidget {
+ const SportsHubPage({super.key});
+ @override State<SportsHubPage> createState()=>_SportsHubPageState();
+}
+class _SportsHubPageState extends State<SportsHubPage> {
+ final _service=SportsDataService();
+ String _sport = 'football';
+ List<SportsLeague> _leagues = [];
+ SportsLeague? _selected;
+ SportsStandings? _standings;
+ bool _busy = false;
+ String? _error;
+ int _requestGeneration = 0;
+
+ @override
+ void initState() {
+  super.initState();
+  _loadSport(_sport);
+ }
+
+ @override
+ void dispose() {
+  _requestGeneration++;
+  _service.dispose();
+  super.dispose();
+ }
+
+ Future<void> _loadSport(String sport) async {
+  final generation = ++_requestGeneration;
+  setState(() {
+   _sport = sport;
+   _busy = true;
+   _error = null;
+   _standings = null;
+   _selected = null;
+   _leagues = [];
+  });
+  try {
+   final leagues = await _service.loadLeagues(sport);
+   if (!mounted || generation != _requestGeneration) return;
+   if (leagues.isEmpty) {
+    throw const SportsApiException('برای این رشته ورزشی لیگ فعالی از منبع دریافت نشد.');
+   }
+   var selected = leagues.first;
+   if (sport == 'football') {
+    for (final league in leagues) {
+     if (league.id == 6) {
+      selected = league;
+      break;
+     }
+    }
+   }
+   setState(() {
+    _leagues = leagues;
+    _selected = selected;
+   });
+   await _loadLeague(selected, generation: generation);
+  } catch (error) {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
+ }
+
+ Future<void> _loadLeague(
+  SportsLeague league, {
+  int? generation,
+ }) async {
+  final request = generation ?? ++_requestGeneration;
+  if (!mounted || request != _requestGeneration) return;
+  setState(() {
+   _selected = league;
+   _busy = true;
+   _error = null;
+   _standings = null;
+  });
+  try {
+   final value = await _service.loadStandings(_sport, league);
+   if (mounted && request == _requestGeneration) {
+    setState(() => _standings = value);
+   }
+  } catch (error) {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
+ }
+
+ Future<void> _open(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      !{'http', 'https'}.contains(uri.scheme.toLowerCase())) {
+   if (mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+     const SnackBar(content: Text('نشانی صفحه مرجع معتبر نیست.')),
+    );
+   }
+   return;
+  }
+  final opened = await launchUrl(
+   uri,
+   mode: LaunchMode.externalApplication,
+  );
+  if (!opened && mounted) {
+   ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('بازکردن صفحه مرجع ممکن نشد.')),
+   );
+  }
+ }
+ String? _flag(String? code){
+  if(code==null||code.length!=2)return null;final c=code.toUpperCase();
+  if(!RegExp(r'^[A-Z]{2}$').hasMatch(c))return null;
+  return String.fromCharCodes(c.codeUnits.map((x)=>0x1F1E6+x-65));
+ }
+ Widget _team(SportsStandingRow row){
+  final flag=_flag(row.countryCode);
+  return Row(mainAxisSize:MainAxisSize.min,children:[
+   if(row.logoUrl!=null)Padding(padding:const EdgeInsets.only(left:6),child:Image.network(row.logoUrl!,width:22,height:22,errorBuilder:(_,__,___)=>const SizedBox(width:22))),
+   if(flag!=null)Padding(padding:const EdgeInsets.only(left:5),child:Text(flag)),
+   ConstrainedBox(constraints:const BoxConstraints(maxWidth:170),child:Text(row.name,maxLines:1,overflow:TextOverflow.ellipsis)),
+  ]);
+ }
+ Widget _table(SportsStandingGroup group) {
+  final volleyball=_sport=='volleyball';
+  final basketball=_sport=='basketball';
+  final columns=<DataColumn>[
+    const DataColumn(label:Text('رتبه')),
+    const DataColumn(label:Text('تغییر')),
+    const DataColumn(label:Text('باشگاه')),
+    const DataColumn(label:Text('بازی')),
+    const DataColumn(label:Text('برد')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('مساوی')),
+    const DataColumn(label:Text('باخت')),
+    if(volleyball) const DataColumn(label:Text('ست برد')),
+    if(volleyball) const DataColumn(label:Text('ست باخت')),
+    if(basketball) const DataColumn(label:Text('امتیاز زده')),
+    if(basketball) const DataColumn(label:Text('امتیاز خورده')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('تفاضل گل')),
+    const DataColumn(label:Text('امتیاز')),
+    const DataColumn(label:Text('فرم')),
+  ];
+  final rows=<DataRow>[];
+  for(final r in group.rows) {
+    rows.add(DataRow(
+      onSelectChanged:r.teamId==null?null:(_)=>_open('https://www.varzesh3.com/team/${r.teamId}'),
+      cells:[
+        DataCell(Text('${r.rank}')),
+        DataCell(Text(r.rankChange==null?'—':r.rankChange!>0?'↑ ${r.rankChange}':r.rankChange!<0?'↓ ${r.rankChange!.abs()}':'—')),
+        DataCell(_team(r)),
+        DataCell(Text('${r.played??'—'}')),
+        DataCell(Text('${r.won??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text('${r.drawn??'—'}')),
+        DataCell(Text('${r.lost??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsWon??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsLost??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsScored??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsConceded??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
+        DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
+        DataCell(Text(r.form.isEmpty?'—':r.form,style:const TextStyle(letterSpacing:2,fontWeight:FontWeight.bold))),
+      ],
+    ));
+  }
+  return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+    columnSpacing:16,horizontalMargin:10,dataRowMinHeight:46,dataRowMaxHeight:56,
+    columns:columns,rows:rows,
+  ));
+ }
+ @override Widget build(BuildContext context){
+  final fallback=_standings?.pageUrl??(_selected==null?'https://www.varzesh3.com':'https://www.varzesh3.com/league/${_selected!.id}');
+  return Scaffold(appBar:AppBar(title:const Text('جدول‌ها و رده‌بندی ورزشی'),actions:[IconButton(tooltip:'بازخوانی',onPressed:_selected==null?null:()=>_loadLeague(_selected!),icon:const Icon(Icons.refresh))]),
+   body:ListView(padding:const EdgeInsets.all(14),children:[
+    const Text('رشته ورزشی',style:TextStyle(fontWeight:FontWeight.w900)),const SizedBox(height:8),
+    Wrap(spacing:7,runSpacing:7,children:[for(final e in SportsDataService.sports.entries)ChoiceChip(label:Text(e.value),selected:_sport==e.key,onSelected:(_)=>_loadSport(e.key))]),
+    const SizedBox(height:14),
+    DropdownButtonFormField<SportsLeague>(value:_selected,decoration:const InputDecoration(labelText:'انتخاب لیگ یا رقابت',border:OutlineInputBorder()),
+     items:[for(final l in _leagues)DropdownMenuItem(value:l,child:Text(l.name,overflow:TextOverflow.ellipsis))],onChanged:_busy?null:(v)=>v==null?null:_loadLeague(v)),
+    if(_busy)const Padding(padding:EdgeInsets.all(24),child:Center(child:CircularProgressIndicator())),
+    if(_error!=null)Container(margin:const EdgeInsets.only(top:14),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.errorContainer,borderRadius:BorderRadius.circular(14)),child:Text(_error!)),
+    if(_standings!=null)...[
+     const SizedBox(height:14),
+     Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(_standings!.leagueName,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),const SizedBox(height:4),
+      Text(_standings!.updatedAt==null?'زمان به‌روزرسانی از منبع اعلام نشده است.':'آخرین به‌روزرسانی منبع: ${_standings!.updatedAt}',style:Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height:6),const Text('منبع: داده عمومی وب‌سایت ورزش سه',style:TextStyle(fontSize:11)),
+     ]))),
+     for(final g in _standings!.groups)...[
+      if(_standings!.groups.length>1)Padding(padding:const EdgeInsets.fromLTRB(4,12,4,4),child:Text(g.title,style:const TextStyle(fontWeight:FontWeight.w900))),
+      Card(clipBehavior:Clip.antiAlias,child:_table(g)),
+     ],
+    ],
+    if(_standings!=null)OutlinedButton.icon(onPressed:()=>_open(_standings!.pageUrl),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده صفحه لیگ در ورزش سه')),
+    if(_error!=null||_standings==null)...[
+     const SizedBox(height:8),OutlinedButton.icon(onPressed:()=>_open(fallback),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده جدول در سایت ورزش سه')),
+     if(_sport=='football'&&_selected?.id==6)OutlinedButton.icon(onPressed:()=>_open('https://soot360.com/embed/league/6'),icon:const Icon(Icons.table_chart),label:const Text('جدول پشتیبان لیگ برتر ایران')),
+    ],
+    const SizedBox(height:16),const Text('رتبه، امتیاز و فرم فقط در صورت دریافت از منبع نمایش داده می‌شود. در صورت محدودیت دسترسی، صفحه مرجع را باز کنید.',style:TextStyle(fontSize:11,color:Colors.grey)),
+   ]));
+ }
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/sports/trending_media_panel.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../news/article_image.dart';
+import '../news/news_models.dart';
+import '../news/news_service.dart';
+import 'sports_data_service.dart';
+
+class TrendingMediaPanel extends StatefulWidget {
+ final List<Article> articles; final ValueChanged<Article> onArticleTap;
+ const TrendingMediaPanel({super.key,required this.articles,required this.onArticleTap});
+ @override State<TrendingMediaPanel> createState()=>_TrendingMediaPanelState();
+}
+class _TrendingMediaPanelState extends State<TrendingMediaPanel> {
+ final _sports=SportsDataService(); List<SportsMediaItem> _popular=[],_videos=[]; bool _loading=true;
+ @override void initState(){super.initState();_load();}
+ @override void dispose(){_sports.dispose();super.dispose();}
+ Future<void> _load() async {
+  try{final v=await Future.wait([_sports.loadMostReadNews(take:6),_sports.loadVideos(take:6)]);if(mounted)setState((){_popular=v[0];_videos=v[1];});}
+  catch(_){/* RSS remains available when the external source is blocked. */}
+  finally{if(mounted)setState((){_loading=false;});}
+ }
+ Future<void> _chooseInterest() async {
+  final cats=widget.articles.map((a)=>a.category).toSet().toList()..sort();if(cats.isEmpty)return;
+  final chosen=await showDialog<String>(context:context,builder:(ctx)=>SimpleDialog(title:const Text('اولویت موضوعی هدر'),children:[for(final c in cats)SimpleDialogOption(onPressed:()=>Navigator.pop(ctx,c),child:Text(c))]));
+  if(chosen!=null)await newsService.setPreferredCategory(chosen);
+ }
+ Future<void> _openUrl(String url) async {final ok=await launchUrl(Uri.parse(url),mode:LaunchMode.externalApplication);if(!ok&&mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('بازکردن سایت مرجع ممکن نشد.')));}
+ @override Widget build(BuildContext context) {
+  final remoteCards=<Widget>[for(final x in _popular)_remoteCard(x),for(final x in _videos)_remoteCard(x)];
+  final localCards=<Widget>[for(final a in widget.articles.take(8))_articleCard(a)];
+  final preferred=newsService.preferredCategory;
+  final sportsPreferred=preferred!=null&&RegExp(r'ورزشی|فوتبال|والیبال|بسکتبال|فوتسال').hasMatch(preferred);
+  final cards=preferred==null||sportsPreferred?[...remoteCards,...localCards]:[...localCards,...remoteCards];
+  return Container(padding:const EdgeInsets.fromLTRB(14,14,14,12),decoration:BoxDecoration(
+   borderRadius:BorderRadius.circular(24),gradient:const LinearGradient(begin:Alignment.topLeft,end:Alignment.bottomRight,colors:[Color(0xFF173866),Color(0xFF0D3D70),Color(0xFF26315D)]),
+   border:Border.all(color:const Color(0xFF2E78B2)),boxShadow:const [BoxShadow(color:Color(0x3327B9F2),blurRadius:22,offset:Offset(0,8))]),
+   child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+    Row(children:[const Icon(Icons.local_fire_department_rounded,color:Color(0xFFFFC46B)),const SizedBox(width:7),
+     const Expanded(child:Text('ترند خبر و ویدئو از منابع مختلف',style:TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:14))),
+     PopupMenuButton<String>(icon:const Icon(Icons.tune_rounded,color:Colors.white70),onSelected:(v)async{if(v=='choose')await _chooseInterest();if(v=='clear')await newsService.clearInterests();},
+      itemBuilder:(_)=>const [PopupMenuItem(value:'choose',child:Text('انتخاب علاقه‌مندی هدر')),PopupMenuItem(value:'clear',child:Text('پاک‌کردن علاقه‌مندی‌ها'))]),
+    ]),
+    if(preferred!=null)Padding(padding:const EdgeInsets.only(top:2,bottom:7),child:Text('اولویت فعلی: $preferred',style:const TextStyle(color:Color(0xFFBDE8FF),fontSize:10))),
+    if(_loading)const LinearProgressIndicator(minHeight:2),const SizedBox(height:9),
+    SizedBox(height:164,child:cards.isEmpty?const Center(child:Text('برای نمایش ترندها، خبرها را به‌روزرسانی کنید.',style:TextStyle(color:Colors.white70))):
+     ListView.separated(scrollDirection:Axis.horizontal,itemCount:cards.length,separatorBuilder:(_,__)=>const SizedBox(width:10),itemBuilder:(_,i)=>cards[i])),
+    const SizedBox(height:7),const Text('آمار بازدید فقط برای مواردی نمایش داده می‌شود که خود منبع آن را ارائه کند؛ سایر خبرها بر اساس تازگی و علاقه‌مندی مرتب می‌شوند.',style:TextStyle(color:Color(0xFFB8D5F0),fontSize:10,height:1.4)),
+   ]));
+ }
+ Widget _remoteCard(SportsMediaItem item)=>InkWell(onTap:()async{await newsService.recordCategoryInterest('ورزشی');await _openUrl(item.url);},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
+  child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
+   if(item.imageUrl!=null)Image.network(item.imageUrl!,fit:BoxFit.cover,errorBuilder:(_,__,___)=>_fallback(item.type))else _fallback(item.type),
+   const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x11000000),Color(0xEE061326)]))),
+   if(item.type=='video')const Center(child:Icon(Icons.play_circle_fill_rounded,size:56,color:Colors.white)),
+   Positioned(top:8,right:8,child:_tag(item.type=='video'?'ویدئو ورزش سه':'پربازدید ورزش سه')),
+   Positioned(left:9,right:9,bottom:9,child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    Text(item.title,maxLines:2,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:12,height:1.4)),
+    if(item.views!=null)Text('بازدید: ${item.views}',style:const TextStyle(color:Color(0xFFBDE8FF),fontSize:10)),
+   ])),
+  ]))));
+ Widget _articleCard(Article a)=>InkWell(onTap:()async{if(a.mediaUrl!=null){await newsService.recordCategoryInterest(a.category);await _openUrl(a.link);}else{widget.onArticleTap(a);}},borderRadius:BorderRadius.circular(17),child:Container(width:230,decoration:BoxDecoration(color:const Color(0xFF0C203A),borderRadius:BorderRadius.circular(17),border:Border.all(color:const Color(0xFF477DAE))),
+  child:ClipRRect(borderRadius:BorderRadius.circular(17),child:Stack(fit:StackFit.expand,children:[
+   ArticleImage(imageUrl:a.image,articleUrl:a.link),
+   if(a.mediaUrl!=null)const Center(child:Icon(Icons.play_circle_fill_rounded,size:56,color:Colors.white)),
+   const DecoratedBox(decoration:BoxDecoration(gradient:LinearGradient(begin:Alignment.topCenter,end:Alignment.bottomCenter,colors:[Color(0x11000000),Color(0xEE061326)]))),
+   Positioned(top:8,right:8,child:_tag('${a.feedTitle} • تازه')),
+   Positioned(left:9,right:9,bottom:9,child:Text(a.title,maxLines:3,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Colors.white,fontWeight:FontWeight.w900,fontSize:12,height:1.4))),
+  ]))));
+ Widget _tag(String s)=>Container(padding:const EdgeInsets.symmetric(horizontal:8,vertical:5),decoration:BoxDecoration(color:const Color(0xDD0D2944),borderRadius:BorderRadius.circular(10)),child:Text(s,maxLines:1,overflow:TextOverflow.ellipsis,style:const TextStyle(color:Color(0xFFBDE8FF),fontSize:9,fontWeight:FontWeight.bold)));
+ Widget _fallback(String type)=>Container(color:const Color(0xFF17385B),child:Center(child:Icon(type=='video'?Icons.play_circle_outline:Icons.newspaper_rounded,color:const Color(0xFF8AB5D9),size:42)));
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/telegram/telegram_page.dart
+==========================================================================================
+import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/util.dart';
+import 'telegram_service.dart';
+
+const _baleChannel = 'https://ble.ir/drmoosavi11';
+
+class TelegramPage extends StatefulWidget {
+  const TelegramPage({super.key});
+  @override
+  State<TelegramPage> createState() => _TelegramPageState();
+}
+
+class _TelegramPageState extends State<TelegramPage> {
+  Timer? _poll;
+  String _query = '';
+  String? _channel;
+
+  @override
+  void initState() {
+    super.initState();
+    telegramService.refresh();
+    _poll = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (telegramService.channels.isNotEmpty) telegramService.refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _open(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _add() async {
+    final c = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('افزودن کانال عمومی تلگرام'),
+        content: TextField(
+          controller: c,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: '@channel_name یا https://t.me/channel'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('افزودن')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (value != null && value.isNotEmpty) await telegramService.addChannel(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: telegramService,
+    builder: (context, _) {
+      final messages = telegramService.messages.where((m) =>
+        (_channel == null || m.channel == _channel) &&
+        (_query.isEmpty || m.text.toLowerCase().contains(_query.toLowerCase()))
+      ).toList();
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('کانال‌های تلگرام'),
+          actions: [
+            IconButton(tooltip: 'کانال بله', onPressed: () => _open(_baleChannel), icon: const Icon(Icons.send_rounded)),
+            IconButton(tooltip: 'بروزرسانی', onPressed: telegramService.refresh, icon: const Icon(Icons.refresh_rounded)),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TextField(
+              onChanged: (v) => setState(() => _query = v),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجو در پیام‌های ذخیره‌شده', border: OutlineInputBorder(), isDense: true),
+            ),
+          ),
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.send_rounded)),
+              title: const Text('کانال دکتر موسوی در پیام‌رسان بله'),
+              subtitle: const Text('ble.ir/drmoosavi11'),
+              trailing: const Icon(Icons.open_in_new_rounded),
+              onTap: () => _open(_baleChannel),
+            ),
+          ),
+          SizedBox(height: 48, child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: const Text('همه'), selected: _channel == null, onSelected: (_) => setState(() => _channel = null))),
+              for (final channel in telegramService.channels)
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: GestureDetector(
+                  onLongPress: () => telegramService.removeChannel(channel),
+                  child: ChoiceChip(label: Text('@$channel'), selected: _channel == channel, onSelected: (_) => setState(() => _channel = channel)),
+                )),
+            ],
+          )),
+          if (telegramService.refreshing) const LinearProgressIndicator(minHeight: 2),
+          Expanded(child: RefreshIndicator(
+            onRefresh: telegramService.refresh,
+            child: messages.isEmpty
+              ? ListView(children: const [
+                  SizedBox(height: 100),
+                  Center(child: Padding(padding: EdgeInsets.all(24), child: Text('هنوز پیامی ذخیره نشده است. با + یک کانال عمومی اضافه کن.', textAlign: TextAlign.center))),
+                ])
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final message = messages[index];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      child: InkWell(
+                        onTap: () => _open(message.id),
+                        child: Padding(padding: const EdgeInsets.all(12), child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('@${message.channel} • ${timeAgo(message.time)}', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.primary)),
+                            if (message.image != null) Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: message.image!, errorWidget: (_, __, ___) => const SizedBox())),
+                            ),
+                            if (message.text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(message.text, maxLines: 8, overflow: TextOverflow.ellipsis)),
+                          ],
+                        )),
+                      ),
+                    );
+                  },
+                ),
+          )),
+        ]),
+      );
+    },
+  );
+}
+
+class InstagramPage extends StatefulWidget {
+  const InstagramPage({super.key});
+  @override
+  State<InstagramPage> createState() => _InstagramPageState();
+}
+
+class _InstagramPageState extends State<InstagramPage> {
+  final _profile = TextEditingController();
+  String? _savedProfile;
+
+  @override
+  void dispose() {
+    _profile.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(String value) async {
+    var link = value.trim();
+    if (link.startsWith('@')) link = 'https://www.instagram.com/${link.substring(1)}';
+    if (!link.startsWith('http')) link = 'https://www.instagram.com/$link';
+    final uri = Uri.tryParse(link);
+    if (uri != null && await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('اینستاگرام و استوری‌ها')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      const Icon(Icons.camera_alt_rounded, size: 54, color: Color(0xFFE879A9)),
+      const SizedBox(height: 12),
+      const Text('افزودن پیج اینستاگرام', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
+      const SizedBox(height: 10),
+      TextField(controller: _profile, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'لینک پیج یا نام کاربری', hintText: 'https://instagram.com/example', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: () {
+        if (_profile.text.trim().isEmpty) return;
+        setState(() => _savedProfile = _profile.text.trim());
+      }, icon: const Icon(Icons.add_link_rounded), label: const Text('ثبت پیج')),
+      if (_savedProfile != null) Card(child: ListTile(
+        leading: const Icon(Icons.account_circle_rounded),
+        title: Text(_savedProfile!, textDirection: TextDirection.ltr),
+        trailing: IconButton(icon: const Icon(Icons.open_in_new), onPressed: () => _open(_savedProfile!)),
+      )),
+      const Divider(height: 30),
+      Card(child: ListTile(
+        leading: const Icon(Icons.send_rounded),
+        title: const Text('کانال رسمی در پیام‌رسان بله'),
+        subtitle: const Text('https://ble.ir/drmoosavi11', textDirection: TextDirection.ltr),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () => _open('https://ble.ir/drmoosavi11'),
+      )),
+      const SizedBox(height: 14),
+      const Text(
+        'محدودیت دسترسی: دریافت خودکار استوری پیج‌های دیگر از API رسمی عمومی اینستاگرام پشتیبانی نمی‌شود. این نسخه پیج را ذخیره و در برنامه اصلی باز می‌کند؛ برای آرشیو خودکار استوری، اتصال مجاز صاحب حساب و سرویس رسمی/مجاز سمت‌سرور لازم است. محتوای بله نیز در این نسخه از طریق پیوند کانال باز می‌شود و ادعای استخراج خودکار عکس و ویدئو نداریم.',
+        textAlign: TextAlign.justify,
+        style: TextStyle(color: Colors.grey, height: 1.8, fontSize: 12),
+      ),
+    ]),
+  );
+}
+
