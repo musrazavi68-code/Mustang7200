@@ -1,0 +1,3772 @@
+ANIO — SOURCE CODE EXPORT
+Repository: https://github.com/musrazavi68-code/Mustang7200
+Branch: anio-redesign-phase-1
+Source revision: c7553ef9b8cb175cc141e01357346a5ba5d319bb
+Contents: principal Flutter implementation, Android build/validation scripts, CI workflow, project requirements and release setup.
+Note: this is a consolidated TXT export of the principal text source files, not a byte-for-byte export of every repository file. Binary ZIP archives/assets and secondary tests/helpers are not embedded. No signing secrets or private keys are included.
+
+##########################################################################################
+FILE: .anio_overlay/lib/main.dart
+##########################################################################################
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'core/theme.dart';
+import 'core/responsive.dart';
+import 'features/connect/proxy_service.dart';
+import 'features/home/anio_dashboard.dart';
+import 'features/extra/extra_hub.dart';
+import 'features/news/news_service.dart';
+import 'features/news/news_page.dart';
+import 'features/games/game_center_page.dart';
+import 'features/ai/ai_summary_page.dart';
+import 'features/telegram/telegram_service.dart';
+
+Future<void> _initializeService(
+  String name,
+  Future<void> Function() initialize,
+) async {
+  try {
+    await initialize();
+  } catch (error, stackTrace) {
+    // A failed optional cache/service must not prevent the dashboard from opening.
+    debugPrint('ANIO startup: ' + name + ' initialization failed: ' + error.toString());
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await _initializeService('theme', themeController.load);
+  await _initializeService('news', newsService.load);
+  await _initializeService('telegram', telegramService.load);
+  await _initializeService('proxy', proxyService.load);
+  runApp(const AnioApp());
+}
+
+class AnioApp extends StatelessWidget {
+  const AnioApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: themeController,
+        builder: (context, _) => MaterialApp(
+          title: 'ANIO — All News in One',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('fa', 'IR'),
+          supportedLocales: const [Locale('fa', 'IR'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: themeController.themeData,
+          home: const AnioHomeShell(),
+        ),
+      );
+}
+
+class AnioHomeShell extends StatefulWidget {
+  const AnioHomeShell({super.key});
+
+  @override
+  State<AnioHomeShell> createState() => _AnioHomeShellState();
+}
+
+class _AnioHomeShellState extends State<AnioHomeShell> {
+  int _destination = 0;
+
+  Widget get _page => switch (_destination) {
+        1 => const NewsPage(),
+        2 => const AiSummaryPage(),
+        3 => const GameCenterPage(),
+        4 => const ExtraHubPage(),
+        _ => const AnioDashboardPage(),
+      };
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final layout = AnioBreakpoints.fromWidth(constraints.maxWidth);
+          if (layout == AnioLayoutClass.desktop || layout == AnioLayoutClass.tablet) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  Expanded(child: _page),
+                  NavigationRail(
+                    selectedIndex: _destination,
+                    onDestinationSelected: (value) => setState(() => _destination = value),
+                    labelType: NavigationRailLabelType.all,
+                    backgroundColor: const Color(0xFF10233D),
+                    selectedIconTheme: const IconThemeData(color: Color(0xFF8ED8FF)),
+                    unselectedIconTheme: const IconThemeData(color: Colors.white70),
+                    selectedLabelTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
+                    destinations: const [
+                      NavigationRailDestination(icon: Icon(Icons.home_rounded), label: Text('خانه')),
+                      NavigationRailDestination(icon: Icon(Icons.newspaper_rounded), label: Text('اخبار')),
+                      NavigationRailDestination(icon: Icon(Icons.summarize_rounded), label: Text('خلاصه')),
+                      NavigationRailDestination(icon: Icon(Icons.sports_esports_rounded), label: Text('سرگرمی')),
+                      NavigationRailDestination(icon: Icon(Icons.widgets_rounded), label: Text('امکانات')),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
+          return Stack(
+            children: [
+              _page,
+              if (_destination == 0)
+                Positioned(
+                  right: 14,
+                  bottom: 18,
+                  child: SafeArea(
+                    child: FloatingActionButton.extended(
+                      heroTag: 'anio-all-features',
+                      icon: const Icon(Icons.widgets_rounded),
+                      label: const Text('امکانات'),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExtraHubPage())),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/core/responsive.dart
+##########################################################################################
+enum AnioLayoutClass { compact, expandedPhone, tablet, desktop }
+
+class AnioBreakpoints {
+  const AnioBreakpoints._();
+
+  static AnioLayoutClass fromWidth(double width) {
+    if (width < 380) return AnioLayoutClass.compact;
+    if (width < 600) return AnioLayoutClass.expandedPhone;
+    if (width < 1024) return AnioLayoutClass.tablet;
+    return AnioLayoutClass.desktop;
+  }
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/home/anio_dashboard.dart
+##########################################################################################
+import 'package:flutter/material.dart';
+
+import '../ai/ai_summary_page.dart';
+import '../assistant/news_assistant_panel.dart';
+import '../extra/extra_hub.dart';
+import '../games/game_center_page.dart';
+import '../news/article_image.dart';
+import '../news/article_page.dart';
+import '../news/news_page.dart';
+import '../news/news_service.dart';
+import '../sports/sports_hub_page.dart';
+import '../sports/trending_media_panel.dart';
+
+const _ink = Color(0xFF07111F);
+const _surface = Color(0xFF101F32);
+const _surfaceRaised = Color(0xFF172B43);
+const _line = Color(0xFF29435F);
+const _cyan = Color(0xFF42D8F5);
+const _muted = Color(0xFF9BB0C8);
+
+/// ANIO editorial dashboard: a more magazine-like alternative to the
+/// original tile dashboard. It continues to use the existing Article model
+/// and newsService; no parallel news store is introduced.
+class AnioDashboardPage extends StatefulWidget {
+  const AnioDashboardPage({super.key});
+
+  @override
+  State<AnioDashboardPage> createState() => _AnioDashboardPageState();
+}
+
+class _AnioDashboardPageState extends State<AnioDashboardPage> {
+  final _search = TextEditingController();
+  String _query = '';
+  String? _category;
+  int _take = 12;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _open(Widget page) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+  }
+
+  String _clean(String value) => value
+      .toLowerCase()
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('\u200c', ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  List<dynamic> _filtered(List<dynamic> source) {
+    final q = _clean(_query);
+    return source.where((article) {
+      if (_category != null && article.category != _category) return false;
+      if (q.isEmpty) return true;
+      return _clean('${article.title} ${article.content} ${article.category} ${article.feedTitle}')
+          .contains(q);
+    }).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Scaffold(
+          backgroundColor: _ink,
+          body: SafeArea(
+            child: ListenableBuilder(
+              listenable: newsService,
+              builder: (context, _) {
+                final all = newsService.personalizedTrending.toList();
+                final filtered = _filtered(all);
+                final categories = all
+                    .map((a) => a.category as String)
+                    .where((c) => c.trim().isNotEmpty)
+                    .toSet()
+                    .toList()
+                  ..sort();
+
+                return RefreshIndicator(
+                  color: _cyan,
+                  backgroundColor: _surfaceRaised,
+                  onRefresh: () async {
+                    if (!newsService.refreshing) await newsService.refresh();
+                  },
+                  child: CustomScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: [
+                      SliverPadding(
+                        padding: const EdgeInsets.fromLTRB(18, 12, 18, 26),
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            _header(all.length),
+                            const SizedBox(height: 18),
+                            _leadPanel(all),
+                            const SizedBox(height: 18),
+                            const NewsAssistantPanel(),
+                            const SizedBox(height: 18),
+                            _sectionTitle('نبض خبرها', 'رسانه‌های پربازدید'),
+                            const SizedBox(height: 10),
+                            if (all.isNotEmpty)
+                              SizedBox(
+                                height: 190,
+                                child: TrendingMediaPanel(
+                                  articles: all.take(8).toList(),
+                                  onArticleTap: (a) => _open(ArticlePage(a)),
+                                ),
+                              )
+                            else
+                              _empty('هنوز خبری دریافت نشده است. صفحه را پایین بکشید تا منابع تازه‌سازی شوند.'),
+                            const SizedBox(height: 22),
+                            _sectionTitle('جریان خبر', '${filtered.length} خبر'),
+                            const SizedBox(height: 10),
+                            _searchBox(),
+                            const SizedBox(height: 10),
+                            if (categories.isNotEmpty)
+                              SizedBox(
+                                height: 42,
+                                child: ListView(
+                                  scrollDirection: Axis.horizontal,
+                                  children: [
+                                    _categoryChip('همه', _category == null,
+                                        () => setState(() { _category = null; _take = 12; })),
+                                    for (final c in categories)
+                                      _categoryChip(c, _category == c,
+                                          () => setState(() { _category = c; _take = 12; })),
+                                  ],
+                                ),
+                              ),
+                            const SizedBox(height: 12),
+                            if (filtered.isEmpty)
+                              _empty('موردی با این جست‌وجو یا دسته‌بندی پیدا نشد.')
+                            else
+                              _editorialList(filtered.take(_take).toList()),
+                            if (filtered.length > _take)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 14),
+                                child: OutlinedButton(
+                                  onPressed: () => setState(() => _take += 12),
+                                  style: OutlinedButton.styleFrom(
+                                    foregroundColor: _cyan,
+                                    side: const BorderSide(color: _line),
+                                  ),
+                                  child: const Text('نمایش خبرهای بیشتر'),
+                                ),
+                              ),
+                            const SizedBox(height: 22),
+                            _quickLinks(),
+                            const SizedBox(height: 18),
+                            _dailyNote(),
+                          ]),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+  Widget _header(int count) => Row(
+        children: [
+          Container(
+            width: 43,
+            height: 43,
+            decoration: BoxDecoration(
+              color: _cyan.withValues(alpha: .13),
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: _cyan.withValues(alpha: .35)),
+            ),
+            child: const Icon(Icons.bolt_rounded, color: _cyan, size: 27),
+          ),
+          const SizedBox(width: 11),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('ANIO', style: TextStyle(color: Colors.white, fontSize: 23, fontWeight: FontWeight.w900, letterSpacing: 2)),
+                Text('خبرها، یک‌جا؛ روشن و هوشمند', style: TextStyle(color: _muted, fontSize: 10)),
+              ],
+            ),
+          ),
+          _headerButton(Icons.auto_awesome_rounded, 'خلاصه هوشمند',
+              () => _open(const AiSummaryPage())),
+          const SizedBox(width: 5),
+          _headerButton(Icons.widgets_rounded, 'امکانات',
+              () => _open(const ExtraHubPage())),
+        ],
+      );
+
+  Widget _headerButton(IconData icon, String label, VoidCallback onTap) =>
+      IconButton(
+        tooltip: label,
+        onPressed: onTap,
+        icon: Icon(icon, color: Colors.white70),
+      );
+
+  Widget _leadPanel(List<dynamic> articles) {
+    final lead = articles.isEmpty ? null : articles.first;
+    return Container(
+      padding: const EdgeInsets.all(17),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(23),
+        gradient: const LinearGradient(
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+          colors: [Color(0xFF173B59), Color(0xFF102236), Color(0xFF0D1929)],
+        ),
+        border: Border.all(color: _line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                decoration: BoxDecoration(color: _cyan, borderRadius: BorderRadius.circular(20)),
+                child: const Text('نمای اول', style: TextStyle(color: _ink, fontWeight: FontWeight.w900, fontSize: 10)),
+              ),
+              const Spacer(),
+              Text('${articles.length} خبر آماده', style: const TextStyle(color: _muted, fontSize: 10)),
+            ],
+          ),
+          const SizedBox(height: 13),
+          if (lead == null)
+            const Text('به ANIO خوش آمدید', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w900))
+          else
+            InkWell(
+              onTap: () => _open(ArticlePage(lead)),
+              borderRadius: BorderRadius.circular(15),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(15),
+                    child: SizedBox(
+                      height: 174,
+                      width: double.infinity,
+                      child: ArticleImage(imageUrl: lead.image as String?, articleUrl: lead.link as String),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(lead.category, style: const TextStyle(color: _cyan, fontSize: 10, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 5),
+                  Text(lead.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 18, height: 1.5, fontWeight: FontWeight.w900)),
+                ],
+              ),
+            ),
+          const SizedBox(height: 13),
+          Row(
+            children: [
+              const Icon(Icons.bubble_chart_rounded, color: _cyan, size: 17),
+              const SizedBox(width: 6),
+              const Expanded(child: Text('دستیار خبری آماده پاسخ‌گویی است', style: TextStyle(color: _muted, fontSize: 10))),
+              TextButton(onPressed: () => _open(const NewsPage()),
+                  child: const Text('همه خبرها', style: TextStyle(color: _cyan))),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _sectionTitle(String title, String trailing) => Row(
+        children: [
+          Container(width: 4, height: 19, decoration: BoxDecoration(color: _cyan, borderRadius: BorderRadius.circular(4))),
+          const SizedBox(width: 8),
+          Text(title, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, fontSize: 16)),
+          const Spacer(),
+          Text(trailing, style: const TextStyle(color: _muted, fontSize: 10)),
+        ],
+      );
+
+  Widget _searchBox() => TextField(
+        controller: _search,
+        onChanged: (value) => setState(() { _query = value; _take = 12; }),
+        style: const TextStyle(color: Colors.white, fontSize: 13),
+        decoration: InputDecoration(
+          hintText: 'جست‌وجو در عنوان، متن و دسته خبر...',
+          hintStyle: const TextStyle(color: _muted, fontSize: 11),
+          prefixIcon: const Icon(Icons.search_rounded, color: _cyan),
+          filled: true,
+          fillColor: _surface,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: const BorderSide(color: _line)),
+          enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(15), borderSide: const BorderSide(color: _line)),
+        ),
+      );
+
+  Widget _categoryChip(String label, bool selected, VoidCallback onTap) =>
+      Padding(
+        padding: const EdgeInsetsDirectional.only(end: 7),
+        child: ChoiceChip(
+          label: Text(label, style: TextStyle(color: selected ? _ink : Colors.white, fontSize: 11, fontWeight: FontWeight.bold)),
+          selected: selected,
+          showCheckmark: false,
+          selectedColor: _cyan,
+          backgroundColor: _surfaceRaised,
+          side: const BorderSide(color: _line),
+          onSelected: (_) => onTap(),
+        ),
+      );
+
+  Widget _editorialList(List<dynamic> articles) => Column(
+        children: [
+          for (var i = 0; i < articles.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _newsRow(articles[i], i),
+            ),
+        ],
+      );
+
+  Widget _newsRow(dynamic article, int index) => Material(
+        color: _surface,
+        borderRadius: BorderRadius.circular(17),
+        child: InkWell(
+          onTap: () => _open(ArticlePage(article)),
+          borderRadius: BorderRadius.circular(17),
+          child: Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(17), border: Border.all(color: _line.withValues(alpha: .75))),
+            child: Row(
+              children: [
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(width: index % 4 == 0 ? 112 : 88, height: 86,
+                      child: ArticleImage(imageUrl: article.image as String?, articleUrl: article.link as String)),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(article.category, style: const TextStyle(color: _cyan, fontSize: 9, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 5),
+                      Text(article.title, maxLines: 3, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.white, fontSize: 12, height: 1.5, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 5),
+                      Text(article.feedTitle, maxLines: 1, overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: _muted, fontSize: 9)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_left_rounded, color: _muted),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _empty(String message) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(color: _surface, borderRadius: BorderRadius.circular(17), border: Border.all(color: _line)),
+        child: Text(message, textAlign: TextAlign.center, style: const TextStyle(color: _muted, height: 1.6, fontSize: 12)),
+      );
+
+  Widget _quickLinks() => Wrap(
+        spacing: 9,
+        runSpacing: 9,
+        children: [
+          _quick(Icons.emoji_events_rounded, 'ورزش', () => _open(const SportsHubPage())),
+          _quick(Icons.sports_esports_rounded, 'بازی‌ها', () => _open(const GameCenterPage())),
+          _quick(Icons.auto_awesome_rounded, 'خلاصه AI', () => _open(const AiSummaryPage())),
+          _quick(Icons.widgets_rounded, 'همه امکانات', () => _open(const ExtraHubPage())),
+          _quick(Icons.newspaper_rounded, 'فهرست خبرها', () => _open(const NewsPage())),
+        ],
+      );
+
+  Widget _quick(IconData icon, String label, VoidCallback onTap) => ActionChip(
+        avatar: Icon(icon, color: _cyan, size: 17),
+        label: Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)),
+        backgroundColor: _surfaceRaised,
+        side: const BorderSide(color: _line),
+        onPressed: onTap,
+      );
+
+  Widget _dailyNote() => Container(
+        padding: const EdgeInsets.all(17),
+        decoration: BoxDecoration(color: const Color(0xFF172B36), borderRadius: BorderRadius.circular(20), border: Border.all(color: const Color(0xFF426A68))),
+        child: const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [Icon(Icons.wb_sunny_rounded, color: Color(0xFFFFC56B), size: 18), SizedBox(width: 7), Text('مکث روزانه', style: TextStyle(color: Color(0xFFFFD18B), fontWeight: FontWeight.w900, fontSize: 12))]),
+            SizedBox(height: 9),
+            Text('فَإِنَّ مَعَ الْعُسْرِ يُسْرًا', style: TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w900, height: 1.7)),
+            Text('پس بی‌تردید با دشواری، آسانی است. (سوره شرح، آیه ۶)', style: TextStyle(color: Color(0xFFB8C9C8), fontSize: 11, height: 1.7)),
+          ],
+        ),
+      );
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/extra/extra_hub.dart
+##########################################################################################
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+import '../news/article_page.dart';
+import '../news/article_image.dart';
+import '../../core/util.dart';
+import '../news/news_models.dart';
+import '../news/news_service.dart';
+import '../sports/sports_hub_page.dart';
+import '../telegram/telegram_page.dart';
+import 'feed_url_validator.dart';
+import 'feed_manager_logic.dart';
+import 'portal_source_mapping.dart';
+import 'ludo_rules.dart';
+import 'weather_payload_validator.dart';
+
+const navy = Color(0xFF10233D);
+class ExtraHubPage extends StatelessWidget {
+  const ExtraHubPage({super.key});
+  @override Widget build(BuildContext context) {
+    final entries = <(String, IconData, Widget)>[
+      ('آب‌وهوا', Icons.cloud, const WeatherPage()),
+      ('منچ دونفره', Icons.casino, const LudoPage()),
+      ('پیانوی مجازی', Icons.piano, const PianoPage()),
+      ('مدیریت منابع خبری', Icons.rss_feed, const FeedManagerPage()),
+      ('فرهنگ و هنر', Icons.palette, const PortalPage(kind: 'art')),
+      ('استخدام', Icons.work, const PortalPage(kind: 'jobs')),
+      ('ویدئو و فناوری', Icons.play_circle, const PortalPage(kind: 'video')),
+      ('کانال‌های تلگرام و بله', Icons.send_rounded, const TelegramPage()),
+      ('اینستاگرام و استوری‌ها', Icons.camera_alt_rounded, const InstagramPage()),
+      ('جداول و رده‌بندی ورزشی', Icons.emoji_events, const SportsHubPage()),
+    ];
+    return Scaffold(appBar: AppBar(title: const Text('امکانات ANIO')), body: ListView(padding: const EdgeInsets.all(16), children: [
+      Container(padding: const EdgeInsets.all(18), decoration: BoxDecoration(color: navy, borderRadius: BorderRadius.circular(22)), child: const Text('همه‌چیز در یک‌جا؛ ابزارها و سرگرمی‌های ANIO', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900))),
+      const SizedBox(height: 12),
+      for (final e in entries) Card(child: ListTile(leading: CircleAvatar(child: Icon(e.$2)), title: Text(e.$1), trailing: const Icon(Icons.chevron_left), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => e.$3)))),
+    ]));
+  }
+}
+
+class WeatherPage extends StatefulWidget { const WeatherPage({super.key}); @override State<WeatherPage> createState()=>_WeatherPageState(); }
+class _WeatherPageState extends State<WeatherPage> {
+  final provinces=<String,List<String>>{
+    'تهران':['تهران','ری','شهریار','دماوند'],
+    'خراسان رضوی':['مشهد','نیشابور','سبزوار','تربت حیدریه'],
+    'اصفهان':['اصفهان','کاشان','خمینی‌شهر'],
+    'فارس':['شیراز','مرودشت','کازرون'],
+    'آذربایجان شرقی':['تبریز','مراغه','مرند'],
+    'آذربایجان غربی':['ارومیه','خوی','مهاباد'],
+    'گیلان':['رشت','انزلی','لاهیجان'],
+    'مازندران':['ساری','بابل','آمل'],
+    'خوزستان':['اهواز','آبادان','دزفول'],
+    'کرمان':['کرمان','رفسنجان','جیرفت'],
+    'یزد':['یزد','میبد'],
+    'قم':['قم'],
+    'هرمزگان':['بندرعباس','قشم','میناب'],
+    'البرز':['کرج','هشتگرد'],
+    'قزوین':['قزوین','تاکستان'],
+    'زنجان':['زنجان','ابهر'],
+    'همدان':['همدان','ملایر'],
+    'کردستان':['سنندج','سقز'],
+    'کرمانشاه':['کرمانشاه','اسلام‌آباد غرب'],
+    'لرستان':['خرم‌آباد','بروجرد'],
+    'مرکزی':['اراک','ساوه'],
+    'اردبیل':['اردبیل','پارس‌آباد'],
+    'بوشهر':['بوشهر','برازجان'],
+    'چهارمحال و بختیاری':['شهرکرد'],
+    'کهگیلویه و بویراحمد':['یاسوج'],
+    'سیستان و بلوچستان':['زاهدان','چابهار'],
+    'خراسان شمالی':['بجنورد'],
+    'خراسان جنوبی':['بیرجند'],
+    'سمنان':['سمنان','شاهرود'],
+    'گلستان':['گرگان','گنبد کاووس'],
+    'ایلام':['ایلام'],
+  };
+  String province='تهران';
+  String city='تهران';
+  Map<String,dynamic>? weather; bool busy=false; String? error;
+  int _loadGeneration=0;
+  Future<void> load() async {
+    final generation=++_loadGeneration;
+    final requestedCity=city;
+    setState(() { busy=true; error=null; weather=null; });
+    try {
+      final g=await http.get(Uri.https('geocoding-api.open-meteo.com','/v1/search',{'name':requestedCity,'count':'1','language':'fa','format':'json','countryCode':'IR'})).timeout(const Duration(seconds:15));
+      if(g.statusCode!=200) throw Exception('خطای سرویس مکان‌یابی (${g.statusCode})');
+      final decoded=jsonDecode(g.body);
+      final found=decoded is Map ? decoded['results'] : null;
+      if(found is! List||found.isEmpty) throw Exception('شهر پیدا نشد');
+      final p=found.first;
+      if(p is! Map||p['latitude']==null||p['longitude']==null||p['country_code']!='IR') throw Exception('مختصات شهر در ایران معتبر نیست');
+      final response=await http.get(Uri.https('api.open-meteo.com','/v1/forecast',{'latitude':'${p['latitude']}','longitude':'${p['longitude']}','current':'temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,wind_speed_10m','hourly':'temperature_2m,precipitation_probability','daily':'temperature_2m_max,temperature_2m_min,precipitation_probability_max','timezone':'auto','forecast_days':'7'})).timeout(const Duration(seconds:20));
+      if(response.statusCode!=200) throw Exception('خطای سرویس پیش‌بینی (${response.statusCode})');
+      final payload=jsonDecode(response.body);
+      if(!isValidOpenMeteoPayload(payload)) throw Exception('ساختار پاسخ آب‌وهوا ناقص یا نامعتبر است');
+      if(!mounted||generation!=_loadGeneration) return;
+      weather=Map<String,dynamic>.from(payload);
+    } catch(e) {
+      if(mounted&&generation==_loadGeneration) error='دریافت اطلاعات ناموفق بود: $e';
+    } finally {
+      if(mounted&&generation==_loadGeneration) setState(()=>busy=false);
+    }
+  }
+  @override void initState(){super.initState();load();}
+  @override Widget build(BuildContext context) {
+    final c=weather?['current'] as Map<String,dynamic>?;
+    final h=weather?['hourly'] as Map<String,dynamic>?;
+    final d=weather?['daily'] as Map<String,dynamic>?;
+    return Scaffold(appBar:AppBar(title:const Text('آب‌وهوای شهرها')),body:ListView(padding:const EdgeInsets.all(16),children:[
+      DropdownButtonFormField<String>(value:province,decoration:const InputDecoration(labelText:'استان',border:OutlineInputBorder()),items:[for(final x in provinces.keys)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(() { province=v; city=provinces[v]!.first; });load();}}),
+      const SizedBox(height:10),
+      DropdownButtonFormField<String>(value:city,decoration:const InputDecoration(labelText:'شهر',border:OutlineInputBorder()),items:[for(final x in provinces[province]!)DropdownMenuItem(value:x,child:Text(x))],onChanged:(v){if(v!=null){setState(()=>city=v);load();}}),
+      if(busy) const Center(child:CircularProgressIndicator()),
+      if(error!=null) Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(error!,style:const TextStyle(color:Colors.red)),
+        TextButton.icon(onPressed:busy?null:load,icon:const Icon(Icons.refresh_rounded),label:const Text('تلاش دوباره')),
+      ]),
+      if(c!=null) Container(margin:const EdgeInsets.symmetric(vertical:12),padding:const EdgeInsets.all(20),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(22)),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+        Text(city,style:const TextStyle(color:Colors.white70)),Text('${c['temperature_2m']}°',style:const TextStyle(color:Colors.white,fontSize:48,fontWeight:FontWeight.w900)),
+        Text('احساسی ${c['apparent_temperature']}° • رطوبت ${c['relative_humidity_2m']}٪',style:const TextStyle(color:Colors.white)),
+        Text('باد ${c['wind_speed_10m']} کیلومتر/ساعت • بارش ${c['precipitation']} میلی‌متر',style:const TextStyle(color:Colors.white70))])),
+      if(h!=null) const Text('پیش‌بینی ساعتی',style:TextStyle(fontWeight:FontWeight.w900)),
+      if(h!=null) SizedBox(height:88,child:ListView(scrollDirection:Axis.horizontal,children:[for(var i=0;i<min(12,(h['time'] as List).length);i++)Container(width:82,margin:const EdgeInsets.all(5),padding:const EdgeInsets.all(7),decoration:BoxDecoration(color:Colors.lightBlue.withOpacity(.15),borderRadius:BorderRadius.circular(12)),child:Column(children:[Text((h['time'][i] as String).substring(11,16)),Text('${h['temperature_2m'][i]}°'),Text('بارش ${h['precipitation_probability'][i]}٪',style:const TextStyle(fontSize:10))]))])),
+      if(d!=null) const Text('پیش‌بینی هفتگی',style:TextStyle(fontWeight:FontWeight.w900)),
+      if(d!=null) for(var i=0;i<(d['time'] as List).length;i++) ListTile(dense:true,title:Text(d['time'][i]),subtitle:Text('بارش ${d['precipitation_probability_max'][i]}٪'),trailing:Text('${d['temperature_2m_min'][i]}° تا ${d['temperature_2m_max'][i]}°')),
+      const Divider(),const Text('منبع: Open-Meteo؛ پیش‌بینی مدل است و داده رسمی ایستگاه سازمان هواشناسی ایران نیست.',style:TextStyle(fontSize:11,color:Colors.grey)),
+      TextButton(onPressed:()=>launchUrl(Uri.parse('https://www.irimo.ir/far/index.php')),child:const Text('وب‌سایت سازمان هواشناسی ایران')),
+    ]));
+  }
+}
+
+class LudoPage extends StatelessWidget {
+  const LudoPage({super.key});
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('منچ دو نفره')),
+    body: Padding(padding: const EdgeInsets.all(20), child: Column(
+      mainAxisAlignment: MainAxisAlignment.center, children: [
+        const Icon(Icons.casino_rounded, size: 76, color: Color(0xFFFFD479)),
+        const SizedBox(height: 16),
+        const Text('حریف خودت را انتخاب کن', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        const SizedBox(height: 8),
+        const Text('چهار مهره برای هر بازیکن، خروج با عدد ۶، خانه امن، زدن مهره حریف و رسیدن به خانه پایانی.', textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, height: 1.7)),
+        const SizedBox(height: 24),
+        SizedBox(width: double.infinity, child: FilledButton.icon(
+          icon: const Icon(Icons.smart_toy_rounded), label: const Text('بازی با روبات'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LudoMatchPage(vsRobot: true))),
+        )),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, child: OutlinedButton.icon(
+          icon: const Icon(Icons.people_alt_rounded), label: const Text('بازی با انسان'),
+          onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LudoMatchPage(vsRobot: false))),
+        )),
+      ],
+    )),
+  );
+}
+
+class LudoMatchPage extends StatefulWidget {
+  final bool vsRobot;
+  const LudoMatchPage({super.key, required this.vsRobot});
+  @override
+  State<LudoMatchPage> createState() => _LudoMatchPageState();
+}
+
+class _LudoMatchPageState extends State<LudoMatchPage> {
+  static const int finish = 57;
+  static const List<int> safeSquares = [0, 8, 13, 21, 26, 34, 39, 47];
+  static const List<Color> colors = [Color(0xFFE84A5F), Color(0xFF35B7E8)];
+  static const List<List<int>> track = [
+    [0,0],[1,0],[2,0],[3,0],[4,0],[5,0],[6,0],[7,0],[8,0],[9,0],[10,0],[11,0],[12,0],[13,0],
+    [13,1],[13,2],[13,3],[13,4],[13,5],[13,6],[13,7],[13,8],[13,9],[13,10],[13,11],[13,12],[13,13],
+    [12,13],[11,13],[10,13],[9,13],[8,13],[7,13],[6,13],[5,13],[4,13],[3,13],[2,13],[1,13],[0,13],
+    [0,12],[0,11],[0,10],[0,9],[0,8],[0,7],[0,6],[0,5],[0,4],[0,3],[0,2],[0,1],
+  ];
+  static const List<List<List<int>>> homes = [
+    [[2,2],[4,2],[2,4],[4,4]],
+    [[9,9],[11,9],[9,11],[11,11]],
+  ];
+  static const List<List<List<int>>> lanes = [
+    [[1,1],[2,2],[3,3],[4,4],[5,5],[6,6]],
+    [[12,12],[11,11],[10,10],[9,9],[8,8],[7,7]],
+  ];
+  final rng = Random();
+  List<int> red = [-1,-1,-1,-1];
+  List<int> blue = [-1,-1,-1,-1];
+  int turn = 0, dice = 1;
+  int boardSkin = 0;
+  bool rolled = false, busy = false, won = false;
+  String? status;
+
+  static const List<String> skinNames = ['سنگی', 'چوبی', 'شیشه‌ای', 'فلزی'];
+  static const List<Color> skinBases = [
+    Color(0xFF0B1E33), Color(0xFF382719), Color(0xFF173B52), Color(0xFF252D38),
+  ];
+  static const List<Color> skinTracks = [
+    Color(0xFF315474), Color(0xFF80552F), Color(0xFF4B8298), Color(0xFF65717E),
+  ];
+
+  List<int> get active => turn == 0 ? red : blue;
+  List<int> get opponent => turn == 0 ? blue : red;
+  int get startOffset => turn == 0 ? 0 : 26;
+  List<int> legal(int roll, List<int> pawns) => legalLudoPawnIndices(pawns, roll, finish: finish);
+
+  Future<void> rollDice() async {
+    if (busy || rolled || won || (widget.vsRobot && turn == 1)) return;
+    setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
+    await HapticFeedback.mediumImpact();
+    final moves = legal(dice, active);
+    if (moves.isEmpty) {
+      setState(() { status = 'حرکت مجاز نیست؛ نوبت بعدی.'; rolled = false; turn = nextLudoTurnAfterNoMove(turn, dice); busy = false; });
+      if (mounted && widget.vsRobot && turn == 1) await robotTurn();
+    } else if (moves.length == 1) {
+      await movePawn(moves.first);
+    } else {
+      setState(() { status = 'یکی از مهره‌های روشن را انتخاب کن.'; busy = false; });
+    }
+  }
+
+  Future<void> robotTurn() async {
+    // Keep consecutive extra rolls iterative: an unusual streak of sixes must
+    // never grow the asynchronous call stack.
+    while (mounted && !won && turn == 1) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      if (!mounted || won || turn != 1) return;
+      setState(() { busy = true; dice = rng.nextInt(6)+1; rolled = true; });
+      final moves = legal(dice, blue);
+      if (moves.isEmpty) {
+        final extraRoll = dice == 6;
+        setState(() {
+          status = 'روبات حرکت مجاز ندارد.';
+          rolled = false;
+          turn = nextLudoTurnAfterNoMove(turn, dice);
+          busy = false;
+        });
+        if (!extraRoll) return;
+        continue;
+      }
+      var choice = moves.first, best = -99999;
+      final redProgress = red.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+      final blueProgress = blue.fold<int>(0, (sum, p) => sum + (p < 0 ? 0 : p));
+      final isBehind = blueProgress + 10 < redProgress;
+      for (final i in moves) {
+        final next = blue[i] == -1 ? 0 : blue[i] + dice;
+        final global = (26 + next) % 52;
+        final safe = safeSquares.contains(global) || next >= 52;
+        final capture = !safe && red.any((p) => p >= 0 && p < 52 && p % 52 == global);
+        final exposed = !safe && red.any((p) => p >= 0 && p < 52 && ((p - global + 52) % 52) <= 6);
+        // Adaptive policy: when behind, prioritize tactical captures; when ahead,
+        // favor safe progress and avoid squares the opponent can threaten soon.
+        final score = (capture ? (isBehind ? 220 : 150) : 0) +
+            (safe ? 28 : 0) + next * (isBehind ? 2 : 3) -
+            (exposed && !capture ? (isBehind ? 12 : 55) : 0);
+        if (score > best) { best = score; choice = i; }
+      }
+      await Future.delayed(const Duration(milliseconds: 300));
+      if (!mounted) return;
+      await movePawn(choice, continueRobot: false);
+    }
+  }
+
+  Future<void> movePawn(int index, {bool continueRobot = true}) async {
+    if (!rolled || index < 0 || index > 3) return;
+    final pawns = active;
+    final old = pawns[index];
+    if ((old == -1 && dice != 6) || (old >= 0 && old + dice > finish)) return;
+    final next = old == -1 ? 0 : old + dice;
+    setState(() {
+      pawns[index] = next;
+      if (next < 52) {
+        final landing = (startOffset + next) % 52;
+        final captured = ludoCaptureTargets(
+          opponentProgress: opponent,
+          landingSquare: landing,
+          opponentStartOffset: turn == 0 ? 26 : 0,
+          safeSquares: safeSquares.toSet(),
+        );
+        for (final capturedIndex in captured) {
+          opponent[capturedIndex] = -1;
+        }
+      }
+      rolled = false;
+      won = pawns.every((p) => p == finish);
+      status = next == finish ? 'مهره به خانه پایانی رسید!' : 'حرکت انجام شد.';
+      if (!won && dice != 6) turn = 1-turn;
+      busy = false;
+    });
+    await HapticFeedback.heavyImpact();
+    if (continueRobot && mounted && !won && widget.vsRobot && turn == 1) await robotTurn();
+  }
+
+  void reset() => setState(() {
+    red=[-1,-1,-1,-1]; blue=[-1,-1,-1,-1];
+    turn=0; dice=1; rolled=false; busy=false; won=false; status=null;
+  });
+
+  Widget token(Color color, int n, {bool enabled=false, VoidCallback? onTap}) => GestureDetector(
+    onTap: enabled ? onTap : null,
+    child: Container(
+      margin: const EdgeInsets.all(1),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(begin: Alignment.topLeft,end: Alignment.bottomRight,colors:[color.withOpacity(.72),color]),
+        border: Border.all(color: enabled ? Colors.amber : Colors.white, width: enabled ? 2.5 : 1),
+        boxShadow: const [BoxShadow(color: Colors.black38,blurRadius: 3,offset: Offset(1,2))],
+      ),
+      child: Center(child: Text('${n+1}',style: const TextStyle(color:Colors.white,fontSize:9,fontWeight:FontWeight.w900))),
+    ),
+  );
+
+  Widget board() => AspectRatio(aspectRatio:1,child:LayoutBuilder(builder:(context,box){
+    final size=box.maxWidth, cell=size/14;
+    final Set<int> valid=rolled && !(widget.vsRobot && turn==1) ? legal(dice,active).toSet() : <int>{};
+    final cells=<Widget>[];
+    for(var y=0;y<14;y++) for(var x=0;x<14;x++) {
+      final trackIndex=track.indexWhere((p)=>p[0]==x&&p[1]==y);
+      final homeRed=homes[0].indexWhere((p)=>p[0]==x&&p[1]==y);
+      final homeBlue=homes[1].indexWhere((p)=>p[0]==x&&p[1]==y);
+      Color? fill;
+      if(trackIndex>=0) fill=skinTracks[boardSkin];
+      if(homeRed>=0) fill=Colors.red.withOpacity(.22);
+      if(homeBlue>=0) fill=Colors.lightBlue.withOpacity(boardSkin == 2 ? .34 : .22);
+      final occupants=<Widget>[];
+      for(var player=0;player<2;player++) {
+        final ps=player==0?red:blue;
+        for(var i=0;i<4;i++) {
+          final progress=ps[i];
+          var px=-1,py=-1;
+          if(progress==-1){px=homes[player][i][0];py=homes[player][i][1];}
+          else if(progress<52){final p=track[((player==0?0:26)+progress)%52];px=p[0];py=p[1];}
+          else {final p=lanes[player][progress-52];px=p[0];py=p[1];}
+          if(px==x&&py==y) {
+            final canTap=player==turn && valid.contains(i);
+            occupants.add(token(colors[player],i,enabled:canTap,onTap:()=>movePawn(i)));
+          }
+        }
+      }
+      cells.add(Positioned(left:x*cell,top:y*cell,width:cell,height:cell,child:Container(
+        margin:const EdgeInsets.all(1),
+        decoration:BoxDecoration(color:fill??skinBases[boardSkin],borderRadius:BorderRadius.circular(4),border:Border.all(color:boardSkin == 2 ? Colors.white24 : Colors.white10)),
+        child:occupants.isEmpty?(trackIndex>=0?Center(child:Text('${trackIndex+1}',style:const TextStyle(color:Colors.white24,fontSize:7))):null)
+          :Stack(children:[for(var i=0;i<occupants.length;i++)Positioned.fill(child:Padding(padding:EdgeInsets.all(i*1.5),child:occupants[i]))]),
+      )));
+    }
+    return Container(decoration:BoxDecoration(color:skinBases[boardSkin],borderRadius:BorderRadius.circular(14),border:Border.all(color:const Color(0xFF76CFFF),width:2),boxShadow:boardSkin == 2 ? const [BoxShadow(color:Colors.lightBlueAccent,blurRadius:12)] : null),child:Stack(children:cells));
+  }));
+
+  @override
+  Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:Text(widget.vsRobot?'منچ با روبات':'منچ دو نفره'),actions:[IconButton(onPressed:reset,icon:const Icon(Icons.refresh_rounded))]),
+    body:ListView(padding:const EdgeInsets.all(14),children:[
+      Row(children:[
+        Expanded(child:Text('🔴 شما  ${red.where((p)=>p==57).length}/4',style:const TextStyle(fontWeight:FontWeight.w900))),
+        Expanded(child:Text('🔵 ${widget.vsRobot?'روبات':'بازیکن دوم'}  ${blue.where((p)=>p==57).length}/4',textAlign:TextAlign.end,style:const TextStyle(fontWeight:FontWeight.w900))),
+      ]),
+      const SizedBox(height:10),
+      Wrap(alignment:WrapAlignment.center,spacing:6,runSpacing:4,children:[
+        for(var i=0;i<skinNames.length;i++) ChoiceChip(
+          label:Text(skinNames[i]), selected:boardSkin==i,
+          onSelected:(_)=>setState(()=>boardSkin=i),
+        ),
+      ]),
+      const SizedBox(height:10),board(),const SizedBox(height:14),
+      Container(padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:navy,borderRadius:BorderRadius.circular(18)),child:Column(children:[
+        Text(won?(turn==0?'قرمز برنده شد!':'آبی برنده شد!'):'نوبت ${turn==0?'قرمز':'آبی'}',style:const TextStyle(color:Colors.white,fontSize:18,fontWeight:FontWeight.w900)),
+        Text('🎲 $dice',style:const TextStyle(color:Color(0xFFFFD479),fontSize:38)),
+        if(status!=null)Text(status!,style:const TextStyle(color:Colors.white70,fontSize:12)),
+        FilledButton(onPressed:busy||won||rolled||(widget.vsRobot&&turn==1)?null:rollDice,child:Text(busy?'در حال حرکت...':'پرتاب تاس')),
+        if(rolled)const Text('مهره روشن را انتخاب کن؛ برای خروج از خانه عدد ۶ لازم است.',style:TextStyle(color:Colors.white70,fontSize:11)),
+      ])),
+      const Padding(padding:EdgeInsets.only(top:8),child:Text('قواعد: چهار مهره برای هر بازیکن، خروج با ۶، خانه امن، زدن مهره حریف و رسیدن دقیق به خانه پایانی. روبات با توجه به فاصله امتیازی و خطر مهره‌ها، تاکتیک خود را تغییر می‌دهد. پوسته صفحه را از سنگی، چوبی، شیشه‌ای و فلزی انتخاب کن.',style:TextStyle(color:Colors.grey,fontSize:11,height:1.6))),
+    ]),
+  );
+}
+
+class PianoPage extends StatefulWidget { const PianoPage({super.key}); @override State<PianoPage> createState()=>_PianoPageState(); }
+class _PianoPageState extends State<PianoPage> {
+  final player=AudioPlayer();
+  final whiteHz=<double>[261.63,293.66,329.63,349.23,392.00,440.00,493.88,523.25,587.33,659.25,698.46,783.99,880.00,987.77,1046.50];
+  final whiteNames=<String>['دو','رِ','می','فا','سُل','لا','سی','دو','رِ','می','فا','سُل','لا','سی','دو'];
+  final blackAfter=<int>[0,1,3,4,5,7,8,10,11,12];
+  final blackHz=<double>[277.18,311.13,369.99,415.30,466.16,554.37,622.25,739.99,830.61,932.33];
+  int theme=0;
+  int _playGeneration=0;
+  String label='یک کلاویه را لمس کن';
+  final palettes=<List<Color>>[
+    [const Color(0xFFFFD88A),Colors.white,const Color(0xFF182D4A)],
+    [const Color(0xFFB8E7FF),const Color(0xFFF5FBFF),const Color(0xFF163C5B)],
+    [const Color(0xFFF6B7D2),const Color(0xFFFFF2F7),const Color(0xFF6B3150)],
+  ];
+  Uint8List wav(double f) {
+    const rate=22050, samples=11025;
+    final data=ByteData(44+samples*2);
+    void u16(int o,int v)=>data.setUint16(o,v,Endian.little);
+    void u32(int o,int v)=>data.setUint32(o,v,Endian.little);
+    for(var i=0;i<4;i++){data.setUint8(i,'RIFF'.codeUnitAt(i));data.setUint8(8+i,'WAVE'.codeUnitAt(i));data.setUint8(12+i,'fmt '.codeUnitAt(i));data.setUint8(36+i,'data'.codeUnitAt(i));}
+    u32(4,36+samples*2);u32(16,16);u16(20,1);u16(22,1);u32(24,rate);u32(28,rate*2);u16(32,2);u16(34,16);u32(40,samples*2);
+    for(var i=0;i<samples;i++){final t=i/rate;final envelope=min(1.0,min(t/.015,(.5-t)/.10));final tone=sin(2*pi*f*t)+.22*sin(4*pi*f*t);data.setInt16(44+i*2,(tone*envelope*.28*32767).round(),Endian.little);}
+    return data.buffer.asUint8List();
+  }
+  Future<void> play(double hz,String note) async {
+    final generation=++_playGeneration;
+    if(!mounted) return;
+    setState(()=>label='نت $note');
+    try {
+      await HapticFeedback.mediumImpact();
+      if(!mounted||generation!=_playGeneration) return;
+      await player.stop();
+      if(!mounted||generation!=_playGeneration) return;
+      await player.play(BytesSource(wav(hz)));
+    } catch(error) {
+      if(mounted&&generation==_playGeneration) {
+        setState(()=>label='پخش صدا ناموفق بود');
+      }
+    }
+  }
+  @override void dispose(){
+    _playGeneration++;
+    player.dispose();
+    super.dispose();
+  }
+  @override Widget build(BuildContext context) {
+    final palette=palettes[theme];
+    return Scaffold(appBar:AppBar(title:const Text('پیانوی مجازی')),body:Padding(padding:const EdgeInsets.all(14),child:Column(children:[
+      Text(label,style:const TextStyle(fontSize:19,fontWeight:FontWeight.w900)),
+      const SizedBox(height:10),
+      Wrap(spacing:8,children:[for(var i=0;i<palettes.length;i++)ChoiceChip(label:Text(['کلاسیک','یخی','فانتزی'][i]),selected:theme==i,onSelected:(_)=>setState(()=>theme=i))]),
+      const SizedBox(height:12),
+      Expanded(child:LayoutBuilder(builder:(context,box){
+        final keyWidth=box.maxWidth/whiteHz.length, blackWidth=keyWidth*.62;
+        return Stack(clipBehavior:Clip.none,children:[
+          Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+            for(var i=0;i<whiteHz.length;i++)Expanded(child:Padding(padding:const EdgeInsets.symmetric(horizontal:1),child:Material(
+              color:palette[1],elevation:5,borderRadius:BorderRadius.circular(7),
+              child:InkWell(onTap:()=>play(whiteHz[i],whiteNames[i]),child:Align(alignment:Alignment.bottomCenter,child:Padding(padding:const EdgeInsets.only(bottom:12),child:Text(whiteNames[i],style:TextStyle(color:palette[2],fontSize:10,fontWeight:FontWeight.bold))))),
+            ))),
+          ]),
+          for(var i=0;i<blackAfter.length;i++)Positioned(left:(blackAfter[i]+1)*keyWidth-blackWidth/2,top:0,width:blackWidth,height:box.maxHeight*.61,
+            child:Material(color:palette[2],elevation:9,borderRadius:const BorderRadius.vertical(bottom:Radius.circular(7)),
+              child:InkWell(onTap:()=>play(blackHz[i],'دیز'),child:const Align(alignment:Alignment.bottomCenter,child:Padding(padding:EdgeInsets.only(bottom:8),child:Icon(Icons.circle,size:5,color:Colors.white54)))))),
+        ]);
+      })),
+      const SizedBox(height:12),
+      Text('دو اکتاو • صدای نت‌ها روی دستگاه تولید می‌شود • بازخورد لرزشی هنگام لمس',textAlign:TextAlign.center,style:TextStyle(color:palette[2],fontSize:11)),
+    ])));
+  }
+}
+
+class FeedManagerPage extends StatefulWidget {
+  const FeedManagerPage({super.key});
+  @override
+  State<FeedManagerPage> createState() => _FeedManagerPageState();
+}
+
+class _FeedManagerPageState extends State<FeedManagerPage> {
+  final title = TextEditingController();
+  final url = TextEditingController();
+  final category = TextEditingController(text: 'عمومی');
+  final bulkText = TextEditingController();
+  final Set<String> pinned = <String>{};
+  final Set<String> selected = <String>{};
+  bool bulkMode = false;
+  bool importing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPinned();
+  }
+
+  Future<void> _loadPinned() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() => pinned.addAll(prefs.getStringList('anio.pinnedFeeds.v1') ?? const <String>[]));
+  }
+
+  Future<void> _savePinned() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('anio.pinnedFeeds.v1', pinned.toList()..sort());
+  }
+
+  Future<void> _togglePinned(Feed feed) async {
+    setState(() {
+      if (!pinned.add(feed.id)) pinned.remove(feed.id);
+    });
+    await _savePinned();
+  }
+
+  void _message(String value) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(value)));
+  }
+
+  Future<void> add() async {
+    final parsed = parseFeedUri(url.text);
+    final cleanTitle = title.text.trim();
+    if (cleanTitle.isEmpty || parsed == null) {
+      _message('نام و نشانی HTTPS معتبر بدون اطلاعات ورود وارد کن.');
+      return;
+    }
+    if (newsService.feeds.any((feed) => feed.url == parsed.toString())) {
+      _message('این منبع قبلاً اضافه شده است.');
+      return;
+    }
+    await newsService.addFeed(Feed('custom_${DateTime.now().millisecondsSinceEpoch}', cleanTitle, parsed.toString(), category.text.trim().isEmpty ? 'عمومی' : category.text.trim()));
+    title.clear();
+    url.clear();
+    _message('منبع اضافه شد. برای بررسی، بروزرسانی را اجرا کن.');
+  }
+
+  Future<void> importBulk() async {
+    if (importing) return;
+    final rows = parseFeedImportText(bulkText.text, newsService.feeds.map((feed) => feed.url));
+    final valid = rows.where((row) => row.error == null).toList();
+    final invalid = rows.length - valid.length;
+    if (valid.isEmpty) {
+      _message(rows.isEmpty ? 'خطی برای ورود وارد نشده است.' : 'هیچ ردیف معتبری برای ورود وجود ندارد.');
+      return;
+    }
+    setState(() => importing = true);
+    var added = 0;
+    try {
+      for (final row in valid) {
+        await newsService.addFeed(Feed('bulk_${DateTime.now().microsecondsSinceEpoch}_${row.lineNumber}', row.title, row.url.toString(), row.category));
+        added++;
+      }
+      bulkText.clear();
+      _message('$added منبع اضافه شد؛ $invalid ردیف نامعتبر یا تکراری نادیده گرفته شد.');
+    } finally {
+      if (mounted) setState(() => importing = false);
+    }
+  }
+
+  Future<void> _edit(Feed feed) async {
+    final t = TextEditingController(text: feed.title);
+    final u = TextEditingController(text: feed.url);
+    final cat = TextEditingController(text: feed.category);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ویرایش منبع'),
+        content: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: t, decoration: const InputDecoration(labelText: 'نام')),
+          TextField(controller: u, decoration: const InputDecoration(labelText: 'نشانی RSS/Atom')),
+          TextField(controller: cat, decoration: const InputDecoration(labelText: 'دسته‌بندی')),
+        ])),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('ذخیره')),
+        ],
+      ),
+    );
+    if (ok == true) {
+      final parsed = parseFeedUri(u.text);
+      final cleanTitle = t.text.trim();
+      if (cleanTitle.isEmpty || parsed == null) {
+        _message('نام و نشانی HTTPS معتبر بدون اطلاعات ورود لازم است.');
+      } else if (newsService.feeds.any((item) => item.id != feed.id && item.url == parsed.toString())) {
+        _message('این نشانی قبلاً برای منبع دیگری ثبت شده است.');
+      } else {
+        final index = newsService.feeds.indexOf(feed);
+        if (index >= 0) {
+          newsService.feeds[index] = Feed(feed.id, cleanTitle, parsed.toString(), cat.text.trim().isEmpty ? 'عمومی' : cat.text.trim());
+          await newsService.save();
+          if (mounted) setState(() {});
+        }
+      }
+    }
+    t.dispose();
+    u.dispose();
+    cat.dispose();
+  }
+
+  Future<void> _removeOne(Feed feed) async {
+    await newsService.removeFeed(feed);
+    if (!mounted) return;
+    setState(() => pinned.remove(feed.id));
+    await _savePinned();
+  }
+
+  Future<void> _bulkEditCategory() async {
+    if (selected.isEmpty) {
+      _message('ابتدا منبع‌هایی را انتخاب کن.');
+      return;
+    }
+    final controller = TextEditingController(text: 'عمومی');
+    final categoryValue = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('ویرایش گروهی دسته‌بندی'),
+        content: TextField(controller: controller, autofocus: true, decoration: const InputDecoration(labelText: 'دسته‌بندی جدید')),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text.trim()), child: const Text('اعمال')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (categoryValue == null) return;
+    if (categoryValue.isEmpty) {
+      _message('دسته‌بندی نمی‌تواند خالی باشد.');
+      return;
+    }
+    for (var index = 0; index < newsService.feeds.length; index++) {
+      final feed = newsService.feeds[index];
+      if (selected.contains(feed.id)) {
+        newsService.feeds[index] = Feed(feed.id, feed.title, feed.url, categoryValue);
+      }
+    }
+    await newsService.save();
+    if (!mounted) return;
+    setState(() {
+      selected.clear();
+      bulkMode = false;
+    });
+    _message('دسته‌بندی منابع انتخاب‌شده به‌روزرسانی شد.');
+  }
+
+  Future<void> _removeSelected() async {
+    final ids = Set<String>.of(selected);
+    if (ids.isEmpty) {
+      _message('ابتدا منبع‌هایی را انتخاب کن.');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف گروهی منابع'),
+        content: Text('آیا ${ids.length} منبع انتخاب‌شده حذف شوند؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('انصراف')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('حذف')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    for (final feed in List.of(newsService.feeds)) {
+      if (ids.contains(feed.id)) await newsService.removeFeed(feed);
+    }
+    setState(() {
+      selected.clear();
+      bulkMode = false;
+      pinned.removeAll(ids);
+    });
+    await _savePinned();
+    _message('منابع انتخاب‌شده حذف شدند.');
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('مدیریت منابع خبری'),
+      actions: [
+        IconButton(
+          tooltip: bulkMode ? 'پایان انتخاب گروهی' : 'انتخاب گروهی',
+          icon: Icon(bulkMode ? Icons.close_rounded : Icons.checklist_rounded),
+          onPressed: () => setState(() { bulkMode = !bulkMode; selected.clear(); }),
+        ),
+        if (bulkMode) ...[
+          IconButton(
+            tooltip: 'ویرایش دسته‌بندی انتخاب‌شده‌ها',
+            icon: const Icon(Icons.edit_note_rounded),
+            onPressed: _bulkEditCategory,
+          ),
+          IconButton(
+            tooltip: 'حذف انتخاب‌شده‌ها',
+            icon: const Icon(Icons.delete_sweep_outlined),
+            onPressed: _removeSelected,
+          ),
+        ],
+      ],
+    ),
+    body: ListenableBuilder(
+      listenable: newsService,
+      builder: (context, _) {
+        final feeds = List.of(newsService.feeds)
+          ..sort((a, b) {
+            final pinOrder = (pinned.contains(b.id) ? 1 : 0).compareTo(pinned.contains(a.id) ? 1 : 0);
+            return pinOrder != 0 ? pinOrder : a.title.toLowerCase().compareTo(b.title.toLowerCase());
+          });
+        return ListView(padding: const EdgeInsets.all(14), children: [
+          Text('منابع فعال: ${feeds.length} • سنجاق‌شده: ${pinned.length}', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (bulkMode) Row(children: [
+            TextButton(onPressed: () => setState(() => selected.addAll(feeds.map((feed) => feed.id))), child: const Text('انتخاب همه')),
+            TextButton(onPressed: () => setState(selected.clear), child: const Text('لغو انتخاب')),
+            const Spacer(),
+            Text('${selected.length} انتخاب'),
+          ]),
+          for (final feed in feeds)
+            Card(child: ListTile(
+              leading: bulkMode
+                ? Checkbox(value: selected.contains(feed.id), onChanged: (value) => setState(() { if (value == true) { selected.add(feed.id); } else { selected.remove(feed.id); } }))
+                : Icon(newsService.feedErrors.containsKey(feed.id) ? Icons.error_outline_rounded : newsService.successfulFeeds.contains(feed.id) ? Icons.check_circle_outline_rounded : Icons.rss_feed_rounded,
+                    color: newsService.feedErrors.containsKey(feed.id) ? Colors.orange : newsService.successfulFeeds.contains(feed.id) ? Colors.green : null),
+              title: Text(feed.title),
+              subtitle: Text('${feed.category} • ${newsService.articles.where((article) => article.feedId == feed.id).length} خبر • ${newsService.feedErrors[feed.id] ?? (newsService.successfulFeeds.contains(feed.id) ? 'دریافت موفق' : 'هنوز بررسی نشده')}\n${feed.url}', maxLines: 3, overflow: TextOverflow.ellipsis),
+              trailing: bulkMode ? null : Wrap(children: [
+                IconButton(tooltip: pinned.contains(feed.id) ? 'برداشتن سنجاق' : 'سنجاق منبع', icon: Icon(pinned.contains(feed.id) ? Icons.push_pin : Icons.push_pin_outlined, color: pinned.contains(feed.id) ? Colors.amber : null), onPressed: () => _togglePinned(feed)),
+                IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => _edit(feed)),
+                IconButton(icon: const Icon(Icons.delete_outline, color: Colors.red), onPressed: () => _removeOne(feed)),
+              ]),
+            )),
+          const Divider(),
+          Text('افزودن یک منبع', style: Theme.of(context).textTheme.titleMedium),
+          TextField(controller: title, decoration: const InputDecoration(labelText: 'نام منبع')),
+          TextField(controller: url, decoration: const InputDecoration(labelText: 'آدرس RSS/Atom'), keyboardType: TextInputType.url),
+          TextField(controller: category, decoration: const InputDecoration(labelText: 'دسته‌بندی')),
+          FilledButton(onPressed: add, child: const Text('افزودن منبع')),
+          const Divider(),
+          Text('افزودن گروهی منابع', style: Theme.of(context).textTheme.titleMedium),
+          const Text('هر خط با این قالب: نام منبع | https://example.com/feed.xml | دسته‌بندی', style: TextStyle(fontSize: 12, color: Colors.grey)),
+          TextField(controller: bulkText, minLines: 3, maxLines: 7, decoration: const InputDecoration(border: OutlineInputBorder(), hintText: 'خبرگزاری نمونه | https://example.com/rss | فناوری')),
+          const SizedBox(height: 8),
+          FilledButton.icon(onPressed: importing ? null : importBulk, icon: importing ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.playlist_add_rounded), label: const Text('اعتبارسنجی و افزودن گروهی')),
+        ]);
+      },
+    ),
+  );
+
+  @override
+  void dispose() {
+    title.dispose();
+    url.dispose();
+    category.dispose();
+    bulkText.dispose();
+    super.dispose();
+  }
+}
+
+class PortalPage extends StatefulWidget {
+  final String kind;
+  const PortalPage({super.key, required this.kind});
+
+  @override
+  State<PortalPage> createState() => _PortalPageState();
+}
+
+class _PortalPageState extends State<PortalPage> {
+  bool refreshing = false;
+
+  String get title => widget.kind == 'art'
+      ? 'فرهنگ و هنر'
+      : widget.kind == 'jobs'
+          ? 'استخدام'
+          : 'ویدئو و فناوری';
+
+  List<(String, String, String, IconData)> get links {
+    if (widget.kind == 'art') {
+      return [
+        ('ایران کارتون', 'مسابقه‌ها و آثار کارتونی', 'https://www.irancartoon.com/ir/contests', Icons.brush_rounded),
+        ('روز‌رنگ', 'اخبار و آثار هنرهای تجسمی', 'https://roozrang.ir/category/news', Icons.palette_rounded),
+        ('آرتی‌مگ', 'فرهنگ و هنر استان‌ها', 'https://artymag.ir/news/provinces', Icons.museum_rounded),
+        ('فارس؛ ویترین', 'گزارش‌ها و محتوای منتخب', 'https://farsnews.ir/showcase', Icons.auto_awesome_rounded),
+      ];
+    }
+    if (widget.kind == 'jobs') {
+      return [
+        ('آگهی‌های استخدامی', 'جست‌وجوی فرصت‌های شغلی و موقعیت‌های استخدام', 'https://kar.iranestekhdam.ir/redirect-to?link=job', Icons.work_outline_rounded),
+        ('اخبار مهم استخدام', 'اطلاعیه‌ها و خبرهای استخدامی ایران', 'https://iranestekhdam.ir/', Icons.campaign_outlined),
+        ('آزمون‌های استخدامی', 'جست‌وجوی اطلاعیه‌ها و آزمون‌های استخدامی', 'https://iranestekhdam.ir/?s=%D8%A2%D8%B2%D9%85%D9%88%D9%86+%D8%A7%D8%B3%D8%AA%D8%AE%D8%AF%D8%A7%D9%85%DB%8C', Icons.assignment_turned_in_outlined),
+      ];
+    }
+    return [
+      ('زومیت', 'فناوری، بررسی و ویدئو', 'https://www.zoomit.ir/', Icons.devices_rounded),
+      ('زومجی', 'بازی، سینما و سرگرمی', 'https://www.zoomg.ir/', Icons.sports_esports_rounded),
+      ('فارنِت', 'فناوری و آموزش', 'https://farnet.io/', Icons.tips_and_updates_rounded),
+      ('زوم‌تک', 'گجت و فناوری', 'https://zoomtech.org/', Icons.phone_android_rounded),
+      ('گجت‌نیوز', 'اخبار و ویدئوهای فناوری', 'https://gadgetnews.net/', Icons.smart_display_rounded),
+      ('تد تاکس فارسی', 'ویدئوهای آموزشی و الهام‌بخش', 'https://tedtalks-fa.ir/', Icons.play_circle_outline_rounded),
+    ];
+  }
+
+  bool _matches(dynamic article) => matchesAnioPortal(
+    kind: widget.kind,
+    category: article.category.toString(),
+    sourceId: article.feedId.toString(),
+  );
+
+  Future<void> _refresh() async {
+    if (refreshing) return;
+    setState(() => refreshing = true);
+    try {
+      await newsService.refresh();
+    } finally {
+      if (mounted) setState(() => refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(title)),
+        body: ListenableBuilder(
+          listenable: newsService,
+          builder: (context, _) {
+            final articles = newsService.sorted(newsService.articles.where(_matches).toList());
+            final relevantFeeds = newsService.feeds.where((feed) => matchesAnioPortal(
+              kind: widget.kind,
+              category: feed.category,
+              sourceId: feed.id,
+            )).toList();
+            final failedFeeds = relevantFeeds.where((feed) => newsService.feedErrors.containsKey(feed.id)).toList();
+            return ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: BoxDecoration(
+                    color: navy,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.auto_awesome_rounded, color: Colors.lightBlueAccent, size: 30),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          'درگاه‌های منتخب $title و خبرهای دریافت‌شده از منابع فعال',
+                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                for (final item in links)
+                  Card(
+                    child: ListTile(
+                      leading: CircleAvatar(child: Icon(item.$4)),
+                      title: Text(item.$1, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      subtitle: Text(item.$2),
+                      trailing: const Icon(Icons.open_in_new_rounded),
+                      onTap: () => launchUrl(
+                        Uri.parse(item.$3),
+                        mode: LaunchMode.externalApplication,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFEEF5FA),
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text(
+                    'وضعیت منابع: ${relevantFeeds.length - failedFeeds.length} از ${relevantFeeds.length} منبع بدون خطای دریافت در آخرین بررسی'
+                    '${failedFeeds.isEmpty ? '' : ' • ناموفق: ${failedFeeds.map((f) => f.title).join('، ')}'}',
+                    style: const TextStyle(color: Color(0xFF193653), fontSize: 11, height: 1.6),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('آخرین مطالب دریافت‌شده', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+                    ),
+                    TextButton.icon(
+                      onPressed: refreshing ? null : _refresh,
+                      icon: refreshing
+                          ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.refresh_rounded),
+                      label: const Text('بروزرسانی'),
+                    ),
+                  ],
+                ),
+                if (articles.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 18),
+                    child: Text(
+                      'هنوز مطلبی از این دسته دریافت نشده است. اتصال RSS بعضی سایت‌ها ممکن است تغییر کند؛ برای مشاهده مستقیم از درگاه‌های بالا استفاده کن.',
+                      style: TextStyle(color: Colors.grey, height: 1.6),
+                    ),
+                  )
+                else
+                  for (final article in articles.take(30))
+                    Card(
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ArticlePage(article))),
+                        child: Padding(
+                          padding: const EdgeInsets.all(10),
+                          child: Row(children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: SizedBox(
+                                width: 104,
+                                height: 92,
+                                child: ArticleImage(imageUrl: article.image as String?, articleUrl: article.link as String),
+                              ),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(article.title, textDirection: TextDirection.rtl, maxLines: 2, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 13)),
+                                const SizedBox(height: 5),
+                                Text(stripHtml(article.content), textDirection: TextDirection.rtl, maxLines: 3, overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: Colors.grey, height: 1.45)),
+                                const SizedBox(height: 5),
+                                Row(children: [
+                                  Expanded(child: Text('${article.feedTitle} • ${article.published.toLocal()}',
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 9, color: Colors.grey))),
+                                  Icon(article.mediaUrl == null ? Icons.chevron_left_rounded : Icons.play_circle_fill_rounded, size: 20),
+                                ]),
+                              ],
+                            )),
+                          ]),
+                        ),
+                      ),
+                    ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text(
+                    'اگر منبع RSS پیوند مستقیم رسانه و مجوز پخش ارائه کند، دکمه پخش در صفحه مطلب آن را با پخش‌کننده دستگاه باز می‌کند؛ ویدئوهای تعبیه‌شده ناشران از طریق وب‌سایت اصلی باز می‌شوند.',
+                    style: TextStyle(color: Colors.grey, fontSize: 11, height: 1.6),
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/extra/feed_manager_logic.dart
+##########################################################################################
+import 'feed_url_validator.dart';
+
+class FeedImportRow {
+  const FeedImportRow({required this.lineNumber, required this.title, required this.url, required this.category, required this.error});
+  final int lineNumber;
+  final String title;
+  final Uri url;
+  final String category;
+  final String? error;
+  bool get isValid => error == null;
+}
+
+/// Parses one feed per line: title | HTTPS URL | category.
+List<FeedImportRow> parseFeedImportText(String raw, Iterable<String> existingUrls) {
+  final seen = <String>{};
+  for (final value in existingUrls) {
+    final parsed = parseFeedUri(value);
+    if (parsed != null) seen.add(parsed.toString());
+  }
+  final result = <FeedImportRow>[];
+  final lines = raw.split(RegExp(r'\r?\n'));
+  for (var index = 0; index < lines.length; index++) {
+    final line = lines[index].trim();
+    if (line.isEmpty || line.startsWith('#')) continue;
+    final parts = line.split('|').map((part) => part.trim()).toList();
+    final title = parts.isNotEmpty ? parts.first : '';
+    final rawUrl = parts.length > 1 ? parts[1] : '';
+    final category = parts.length > 2 && parts[2].isNotEmpty ? parts[2] : 'عمومی';
+    final uri = parseFeedUri(rawUrl);
+    String? error;
+    if (parts.length < 2 || parts.length > 3 || title.isEmpty) {
+      error = 'قالب ردیف نامعتبر است';
+    } else if (uri == null) {
+      error = 'نشانی HTTPS معتبر نیست';
+    } else if (!seen.add(uri.toString())) {
+      error = 'نشانی تکراری است';
+    }
+    result.add(FeedImportRow(
+      lineNumber: index + 1,
+      title: title,
+      url: uri ?? Uri.parse('https://invalid.invalid/'),
+      category: category,
+      error: error,
+    ));
+  }
+  return result;
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/news/news_category_style.dart
+##########################################################################################
+import 'package:flutter/material.dart';
+
+/// Stable visual taxonomy for ANIO news cards.
+/// Explicit feed categories take precedence; content scoring is only a fallback.
+class NewsCategoryStyle {
+  final String key;
+  final String label;
+  final Color color;
+
+  const NewsCategoryStyle(this.key, this.label, this.color);
+
+  static const sports = NewsCategoryStyle('sports', 'ورزشی', Color(0xFFB7FF24));
+  static const technology = NewsCategoryStyle('technology', 'فناوری', Color(0xFF27E3C2));
+  static const culture = NewsCategoryStyle('culture', 'فرهنگی و هنری', Color(0xFFB77BFF));
+  static const politics = NewsCategoryStyle('politics', 'سیاسی', Color(0xFF080B12));
+  static const social = NewsCategoryStyle('social', 'اجتماعی', Color(0xFFFFD52A));
+  static const jobs = NewsCategoryStyle('jobs', 'استخدامی', Color(0xFFF2F6FF));
+  static const economy = NewsCategoryStyle('economy', 'اقتصادی', Color(0xFFFFA64D));
+  static const health = NewsCategoryStyle('health', 'سلامت', Color(0xFFFF7185));
+  static const science = NewsCategoryStyle('science', 'علمی', Color(0xFF7C9CFF));
+  static const entertainment = NewsCategoryStyle('entertainment', 'سرگرمی', Color(0xFFFF7BC8));
+  static const environment = NewsCategoryStyle('environment', 'محیط زیست', Color(0xFF7ED957));
+  static const international = NewsCategoryStyle('international', 'بین‌الملل', Color(0xFF9BAFC8));
+  static const general = NewsCategoryStyle('general', 'عمومی', Color(0xFF55B8FF));
+
+  static const List<NewsCategoryStyle> all = [
+    sports, technology, culture, politics, social, jobs, economy, health,
+    science, entertainment, environment, international, general,
+  ];
+
+  static String _normalise(String value) => value
+      .toLowerCase()
+      .replaceAll('ي', 'ی')
+      .replaceAll('ك', 'ک')
+      .replaceAll('ۀ', 'ه')
+      .replaceAll('ة', 'ه')
+      .replaceAll(RegExp(r'[ًٌٍَُِّْـ]'), '')
+      .replaceAll(RegExp(r'[^\u0600-\u06FFa-z0-9]+'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+
+  static const Map<String, List<String>> _aliases = {
+    'sports': ['ورزشی', 'ورزش', 'sports', 'sport', 'football', 'soccer', 'فوتبال', 'فوتسال', 'والیبال', 'بسکتبال'],
+    'technology': ['فناوری', 'تکنولوژی', 'دیجیتال', 'هوش مصنوعی', 'نرم افزار', 'سخت افزار', 'موبایل', 'اینترنت', 'technology', 'tech', 'ai'],
+    'culture': ['فرهنگی', 'فرهنگ', 'هنر', 'هنری', 'سینما', 'موسیقی', 'کتاب', 'تئاتر', 'culture', 'arts'],
+    'politics': ['سیاسی', 'سیاست', 'دولت', 'مجلس', 'انتخابات', 'دیپلماسی', 'politics', 'government', 'election'],
+    'social': ['اجتماعی', 'جامعه', 'شهری', 'حوادث', 'آسیب اجتماعی', 'social', 'society', 'community'],
+    'jobs': ['استخدامی', 'استخدام', 'کاریابی', 'فرصت شغلی', 'بازار کار', 'jobs', 'careers', 'employment'],
+    'economy': ['اقتصادی', 'اقتصاد', 'بورس', 'بازار', 'ارز', 'بانک', 'تورم', 'economy', 'business', 'finance', 'market'],
+    'health': ['سلامت', 'پزشکی', 'درمان', 'بهداشت', 'بیمارستان', 'health', 'medical'],
+    'science': ['علمی', 'علم', 'پژوهش', 'دانشگاه', 'فضا', 'نجوم', 'science', 'research', 'education'],
+    'entertainment': ['سرگرمی', 'طنز', 'چهره ها', 'تلویزیون', 'شو', 'entertainment'],
+    'environment': ['محیط زیست', 'آلودگی', 'اقلیم', 'آب و هوا', 'طبیعت', 'environment', 'climate'],
+    'international': ['بین الملل', 'جهان', 'خارجی', 'منطقه', 'world', 'international', 'global'],
+  };
+
+  static const Map<String, List<String>> _keywords = {
+    'sports': ['مسابقه', 'لیگ', 'قهرمان', 'گل', 'بازیکن', 'مربی', 'تیم ملی', 'ورزشکار', 'فدراسیون', 'والیبال', 'بسکتبال', 'فوتبال', 'فوتسال'],
+    'technology': ['فناوری', 'هوش مصنوعی', 'گوشی', 'موبایل', 'پردازنده', 'نرم افزار', 'سخت افزار', 'اپلیکیشن', 'اینترنت', 'ربات', 'تراشه', 'سایبری'],
+    'culture': ['فیلم', 'سینما', 'بازیگر', 'کارگردان', 'نمایشگاه', 'هنرمند', 'کتاب', 'نویسنده', 'موسیقی', 'کنسرت', 'تئاتر'],
+    'politics': ['رئیس جمهور', 'وزیر', 'مجلس', 'دولت', 'انتخابات', 'تحریم', 'مذاکره', 'سیاست خارجی', 'مصوبه', 'سفیر'],
+    'social': ['جامعه', 'شهروند', 'شهرداری', 'مدرسه', 'دانش آموز', 'خانواده', 'حادثه', 'آتش سوزی', 'ترافیک', 'خدمات شهری'],
+    'jobs': ['استخدام', 'آگهی شغلی', 'فرصت شغلی', 'حقوق و دستمزد', 'کارمند', 'نیروی کار', 'کاریابی', 'مصاحبه شغلی'],
+    'economy': ['اقتصاد', 'تورم', 'بورس', 'سهام', 'دلار', 'طلا', 'قیمت', 'بانک مرکزی', 'صادرات', 'واردات', 'بازار'],
+    'health': ['سلامت', 'بیماری', 'درمان', 'دارو', 'پزشک', 'بیمارستان', 'واکسیناسیون', 'بهداشت'],
+    'science': ['پژوهش', 'دانشمند', 'آزمایشگاه', 'اکتشاف', 'نجوم', 'فضاپیما', 'دانشگاه', 'علمی'],
+    'entertainment': ['سرگرمی', 'طنز', 'تلویزیون', 'سلبریتی', 'مسابقه تلویزیونی'],
+    'environment': ['محیط زیست', 'آلودگی هوا', 'خشکسالی', 'بارندگی', 'اقلیم', 'جنگل', 'حیات وحش'],
+    'international': ['سازمان ملل', 'کاخ سفید', 'اتحادیه اروپا', 'خاورمیانه', 'کشورهای جهان', 'روابط خارجی'],
+  };
+
+  static bool _containsPhrase(String text, String phrase) =>
+      (' $text ').contains(' $phrase ');
+
+  static NewsCategoryStyle forArticle({
+    required String category,
+    required String title,
+    required String content,
+    required String feedId,
+  }) {
+    final explicit = _normalise(category);
+    for (final style in all.where((item) => item.key != 'general')) {
+      final aliases = _aliases[style.key]!;
+      if (aliases.any((alias) {
+        final needle = _normalise(alias);
+        return explicit == needle || _containsPhrase(explicit, needle);
+      })) return style;
+    }
+
+    final titleText = _normalise(title);
+    final bodyText = _normalise(content);
+    final sourceText = _normalise(feedId);
+    final scores = <String, int>{};
+    for (final entry in _keywords.entries) {
+      var score = 0;
+      for (final keyword in entry.value) {
+        final needle = _normalise(keyword);
+        if (needle.isEmpty) continue;
+        if (_containsPhrase(titleText, needle)) score += 4;
+        if (_containsPhrase(bodyText, needle)) score += 1;
+        if (_containsPhrase(sourceText, needle)) score += 2;
+      }
+      scores[entry.key] = score;
+    }
+    final ranked = scores.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    if (ranked.isNotEmpty && ranked.first.value >= 4 &&
+        (ranked.length == 1 || ranked.first.value > ranked[1].value)) {
+      return all.firstWhere((style) => style.key == ranked.first.key);
+    }
+    return general;
+  }
+}
+
+/// Thin, accessible category outline around an existing news card.
+class NewsCategoryFrame extends StatelessWidget {
+  final String category;
+  final String title;
+  final String content;
+  final String feedId;
+  final Widget child;
+
+  const NewsCategoryFrame({
+    super.key,
+    required this.category,
+    required this.title,
+    required this.content,
+    required this.feedId,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final style = NewsCategoryStyle.forArticle(
+      category: category,
+      title: title,
+      content: content,
+      feedId: feedId,
+    );
+    final radius = BorderRadius.circular(18);
+    return Container(
+      padding: const EdgeInsets.all(1.25),
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: style.color, width: 1.25),
+        boxShadow: [
+          BoxShadow(
+            color: (style.key == 'politics' ? Colors.white : style.color).withOpacity(0.16),
+            blurRadius: 7,
+            spreadRadius: 0.15,
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(17),
+        child: child,
+      ),
+    );
+  }
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/sports/sports_hub_page.dart
+##########################################################################################
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'sports_data_service.dart';
+
+class SportsHubPage extends StatefulWidget {
+ const SportsHubPage({super.key});
+ @override State<SportsHubPage> createState()=>_SportsHubPageState();
+}
+class _SportsHubPageState extends State<SportsHubPage> {
+ final _service=SportsDataService();
+ String _sport = 'football';
+ List<SportsLeague> _leagues = [];
+ SportsLeague? _selected;
+ SportsStandings? _standings;
+ bool _busy = false;
+ String? _error;
+ int _requestGeneration = 0;
+
+ @override
+ void initState() {
+  super.initState();
+  _loadSport(_sport);
+ }
+
+ @override
+ void dispose() {
+  _requestGeneration++;
+  _service.dispose();
+  super.dispose();
+ }
+
+ Future<void> _loadSport(String sport) async {
+  final generation = ++_requestGeneration;
+  setState(() {
+   _sport = sport;
+   _busy = true;
+   _error = null;
+   _standings = null;
+   _selected = null;
+   _leagues = [];
+  });
+  try {
+   final leagues = await _service.loadLeagues(sport);
+   if (!mounted || generation != _requestGeneration) return;
+   if (leagues.isEmpty) {
+    throw const SportsApiException('برای این رشته ورزشی لیگ فعالی از منبع دریافت نشد.');
+   }
+   var selected = leagues.first;
+   if (sport == 'football') {
+    for (final league in leagues) {
+     if (league.id == 6) {
+      selected = league;
+      break;
+     }
+    }
+   }
+   setState(() {
+    _leagues = leagues;
+    _selected = selected;
+   });
+   await _loadLeague(selected, generation: generation);
+  } catch (error) {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && generation == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
+ }
+
+ Future<void> _loadLeague(
+  SportsLeague league, {
+  int? generation,
+ }) async {
+  final request = generation ?? ++_requestGeneration;
+  if (!mounted || request != _requestGeneration) return;
+  setState(() {
+   _selected = league;
+   _busy = true;
+   _error = null;
+   _standings = null;
+  });
+  try {
+   final value = await _service.loadStandings(_sport, league);
+   if (mounted && request == _requestGeneration) {
+    setState(() => _standings = value);
+   }
+  } catch (error) {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _error = error.toString());
+   }
+  } finally {
+   if (mounted && request == _requestGeneration) {
+    setState(() => _busy = false);
+   }
+  }
+ }
+
+ Future<void> _open(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri == null ||
+      !uri.hasAuthority ||
+      !{'http', 'https'}.contains(uri.scheme.toLowerCase())) {
+   if (mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+     const SnackBar(content: Text('نشانی صفحه مرجع معتبر نیست.')),
+    );
+   }
+   return;
+  }
+  final opened = await launchUrl(
+   uri,
+   mode: LaunchMode.externalApplication,
+  );
+  if (!opened && mounted) {
+   ScaffoldMessenger.of(context).showSnackBar(
+    const SnackBar(content: Text('بازکردن صفحه مرجع ممکن نشد.')),
+   );
+  }
+ }
+ String? _flag(String? code){
+  if(code==null||code.length!=2)return null;final c=code.toUpperCase();
+  if(!RegExp(r'^[A-Z]{2}$').hasMatch(c))return null;
+  return String.fromCharCodes(c.codeUnits.map((x)=>0x1F1E6+x-65));
+ }
+ Widget _team(SportsStandingRow row){
+  final flag=_flag(row.countryCode);
+  return Row(mainAxisSize:MainAxisSize.min,children:[
+   if(row.logoUrl!=null)Padding(padding:const EdgeInsets.only(left:6),child:Image.network(row.logoUrl!,width:22,height:22,errorBuilder:(_,__,___)=>const SizedBox(width:22))),
+   if(flag!=null)Padding(padding:const EdgeInsets.only(left:5),child:Text(flag)),
+   ConstrainedBox(constraints:const BoxConstraints(maxWidth:170),child:Text(row.name,maxLines:1,overflow:TextOverflow.ellipsis)),
+  ]);
+ }
+ Widget _table(SportsStandingGroup group) {
+  final volleyball=_sport=='volleyball';
+  final basketball=_sport=='basketball';
+  final columns=<DataColumn>[
+    const DataColumn(label:Text('رتبه')),
+    const DataColumn(label:Text('تغییر')),
+    const DataColumn(label:Text('باشگاه')),
+    const DataColumn(label:Text('بازی')),
+    const DataColumn(label:Text('برد')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('مساوی')),
+    const DataColumn(label:Text('باخت')),
+    if(volleyball) const DataColumn(label:Text('ست برد')),
+    if(volleyball) const DataColumn(label:Text('ست باخت')),
+    if(basketball) const DataColumn(label:Text('امتیاز زده')),
+    if(basketball) const DataColumn(label:Text('امتیاز خورده')),
+    if(!volleyball&&!basketball) const DataColumn(label:Text('تفاضل گل')),
+    const DataColumn(label:Text('امتیاز')),
+    const DataColumn(label:Text('فرم')),
+  ];
+  final rows=<DataRow>[];
+  for(final r in group.rows) {
+    rows.add(DataRow(
+      onSelectChanged:r.teamId==null?null:(_)=>_open('https://www.varzesh3.com/team/${r.teamId}'),
+      cells:[
+        DataCell(Text('${r.rank}')),
+        DataCell(Text(r.rankChange==null?'—':r.rankChange!>0?'↑ ${r.rankChange}':r.rankChange!<0?'↓ ${r.rankChange!.abs()}':'—')),
+        DataCell(_team(r)),
+        DataCell(Text('${r.played??'—'}')),
+        DataCell(Text('${r.won??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text('${r.drawn??'—'}')),
+        DataCell(Text('${r.lost??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsWon??'—'}')),
+        if(volleyball) DataCell(Text('${r.setsLost??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsScored??'—'}')),
+        if(basketball) DataCell(Text('${r.totalPointsConceded??'—'}')),
+        if(!volleyball&&!basketball) DataCell(Text(r.goalDifference==null?'—':'${r.goalDifference}')),
+        DataCell(Text('${r.points??'—'}',style:const TextStyle(fontWeight:FontWeight.w900))),
+        DataCell(Text(r.form.isEmpty?'—':r.form,style:const TextStyle(letterSpacing:2,fontWeight:FontWeight.bold))),
+      ],
+    ));
+  }
+  return SingleChildScrollView(scrollDirection:Axis.horizontal,child:DataTable(
+    columnSpacing:16,horizontalMargin:10,dataRowMinHeight:46,dataRowMaxHeight:56,
+    columns:columns,rows:rows,
+  ));
+ }
+ @override Widget build(BuildContext context){
+  final fallback=_standings?.pageUrl??(_selected==null?'https://www.varzesh3.com':'https://www.varzesh3.com/league/${_selected!.id}');
+  return Scaffold(appBar:AppBar(title:const Text('جدول‌ها و رده‌بندی ورزشی'),actions:[IconButton(tooltip:'بازخوانی',onPressed:_selected==null?null:()=>_loadLeague(_selected!),icon:const Icon(Icons.refresh))]),
+   body:ListView(padding:const EdgeInsets.all(14),children:[
+    const Text('رشته ورزشی',style:TextStyle(fontWeight:FontWeight.w900)),const SizedBox(height:8),
+    Wrap(spacing:7,runSpacing:7,children:[for(final e in SportsDataService.sports.entries)ChoiceChip(label:Text(e.value),selected:_sport==e.key,onSelected:(_)=>_loadSport(e.key))]),
+    const SizedBox(height:14),
+    DropdownButtonFormField<SportsLeague>(value:_selected,decoration:const InputDecoration(labelText:'انتخاب لیگ یا رقابت',border:OutlineInputBorder()),
+     items:[for(final l in _leagues)DropdownMenuItem(value:l,child:Text(l.name,overflow:TextOverflow.ellipsis))],onChanged:_busy?null:(v)=>v==null?null:_loadLeague(v)),
+    if(_busy)const Padding(padding:EdgeInsets.all(24),child:Center(child:CircularProgressIndicator())),
+    if(_error!=null)Container(margin:const EdgeInsets.only(top:14),padding:const EdgeInsets.all(14),decoration:BoxDecoration(color:Theme.of(context).colorScheme.errorContainer,borderRadius:BorderRadius.circular(14)),child:Text(_error!)),
+    if(_standings!=null)...[
+     const SizedBox(height:14),
+     Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Text(_standings!.leagueName,style:const TextStyle(fontSize:17,fontWeight:FontWeight.w900)),const SizedBox(height:4),
+      Text(_standings!.updatedAt==null?'زمان به‌روزرسانی از منبع اعلام نشده است.':'آخرین به‌روزرسانی منبع: ${_standings!.updatedAt}',style:Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height:6),const Text('منبع: داده عمومی وب‌سایت ورزش سه',style:TextStyle(fontSize:11)),
+     ]))),
+     for(final g in _standings!.groups)...[
+      if(_standings!.groups.length>1)Padding(padding:const EdgeInsets.fromLTRB(4,12,4,4),child:Text(g.title,style:const TextStyle(fontWeight:FontWeight.w900))),
+      Card(clipBehavior:Clip.antiAlias,child:_table(g)),
+     ],
+    ],
+    if(_standings!=null)OutlinedButton.icon(onPressed:()=>_open(_standings!.pageUrl),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده صفحه لیگ در ورزش سه')),
+    if(_error!=null||_standings==null)...[
+     const SizedBox(height:8),OutlinedButton.icon(onPressed:()=>_open(fallback),icon:const Icon(Icons.open_in_new),label:const Text('مشاهده جدول در سایت ورزش سه')),
+     if(_sport=='football'&&_selected?.id==6)OutlinedButton.icon(onPressed:()=>_open('https://soot360.com/embed/league/6'),icon:const Icon(Icons.table_chart),label:const Text('جدول پشتیبان لیگ برتر ایران')),
+    ],
+    const SizedBox(height:16),const Text('رتبه، امتیاز و فرم فقط در صورت دریافت از منبع نمایش داده می‌شود. در صورت محدودیت دسترسی، صفحه مرجع را باز کنید.',style:TextStyle(fontSize:11,color:Colors.grey)),
+   ]));
+ }
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/sports/sports_data_service.dart
+##########################################################################################
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+const _api='https://web-api.varzesh3.com', _site='https://www.varzesh3.com';
+class SportsApiException implements Exception { final String message; const SportsApiException(this.message); @override String toString()=>message; }
+class SportsLeague { final int id; final String name; const SportsLeague(this.id,this.name); }
+class SportsStandingRow {
+ final int rank; final String name; final int? teamId,played,won,drawn,lost,goalsFor,goalsAgainst,goalDifference,points,rankChange,setsWon,setsLost,totalPointsScored,totalPointsConceded;
+ final String form; final String? logoUrl,countryCode;
+ const SportsStandingRow({required this.rank,required this.name,this.teamId,this.played,this.won,this.drawn,this.lost,this.goalsFor,this.goalsAgainst,this.goalDifference,this.points,this.form='',this.logoUrl,this.countryCode,this.rankChange,this.setsWon,this.setsLost,this.totalPointsScored,this.totalPointsConceded});
+ factory SportsStandingRow.fromJson(Map<String,dynamic> j,int fallback) {
+  int? n(dynamic v)=>v is num?v.toInt():int.tryParse('$v');
+  String? s(List<String> keys){for(final k in keys){final v=j[k];if(v is String&&v.trim().isNotEmpty)return v.trim();}return null;}
+  final recent=j['recentMatches'];
+  final form=recent is List?recent.map((e){final t=e is Map?e['resultType']:null;return t==1?'W':t==2?'L':t==3?'D':'';}).join():'';
+  return SportsStandingRow(rank:n(j['rank'])??fallback,teamId:n(j['id'])??n(j['teamId']),name:s(['name','title','teamName'])??'تیم بدون نام',
+   played:n(j['played']),won:n(j['wins']),drawn:n(j['draws']),lost:n(j['losses']),goalsFor:n(j['goalFor']),goalsAgainst:n(j['goalAgainst']),
+   goalDifference:n(j['goalDifference']),points:n(j['points']),form:form,logoUrl:s(['logoUrl','logo','imageUrl','image']),
+   countryCode:s(['countryCode','countryIso','isoCode']),rankChange:n(j['rankChange'])??n(j['positionChange']),
+   setsWon:n(j['setsWon'])??n(j['setWins'])??n(j['totalSetsWon']),setsLost:n(j['setsLost'])??n(j['setLosses'])??n(j['totalSetsLost']),
+   totalPointsScored:n(j['totalPointsScored'])??n(j['pointsScored'])??n(j['scored']),totalPointsConceded:n(j['totalPointsConceded'])??n(j['pointsConceded'])??n(j['conceded']));
+ }
+}
+class SportsStandingGroup { final String title; final List<SportsStandingRow> rows; const SportsStandingGroup(this.title,this.rows); }
+class SportsStandings { final String leagueName; final String? updatedAt; final String pageUrl; final List<SportsStandingGroup> groups; const SportsStandings({required this.leagueName,required this.updatedAt,required this.pageUrl,required this.groups}); }
+class SportsMediaItem { final String id,title,url,type; final String? imageUrl,views,publishedAt; const SportsMediaItem({required this.id,required this.title,required this.url,required this.type,this.imageUrl,this.views,this.publishedAt}); }
+
+class SportsDataService {
+ SportsDataService({http.Client? client}):_client=client??http.Client();
+ final http.Client _client;
+ static const sports={'football':'فوتبال','volleyball':'والیبال','basketball':'بسکتبال','futsal':'فوتسال','handball':'هندبال'};
+ static const _seeds={'volleyball':33,'basketball':32,'futsal':27,'handball':4};
+ Future<dynamic> _get(String path,{Map<String,String>? query}) async {
+  final base=Uri.parse(_api);final parsed=Uri.parse(path);final uri=parsed.hasScheme?parsed:(base.resolve(path)).replace(queryParameters:query);
+  try {
+   final headers=<String,String>{'Accept':'application/json, text/plain, */*','Accept-Language':'fa-IR,fa;q=0.9,en;q=0.8'};
+   if(!kIsWeb){headers['Origin']=_site;headers['Referer']='$_site/';}
+   final r=await _client.get(uri,headers:headers).timeout(const Duration(seconds:18));
+   if(r.statusCode!=200)throw SportsApiException('سرویس ورزش سه پاسخ HTTP ${r.statusCode} داد.');
+   return jsonDecode(utf8.decode(r.bodyBytes));
+  } on SportsApiException { rethrow; } catch(e){throw SportsApiException('دریافت اطلاعات ورزشی ناموفق بود: $e');}
+ }
+ Future<List<SportsLeague>> loadLeagues(String sport) async {
+  dynamic data;
+  if(sport=='football'){data=await _get('/v2.0/football/leagues');}
+  else {final seed=_seeds[sport];if(seed==null)throw const SportsApiException('این رشته پشتیبانی نمی‌شود.');final v=await _get('/v2.0/$sport/leagues/$seed');data=v is Map?v['leagues']:null;}
+  if(data is! List)throw const SportsApiException('فهرست لیگ‌ها در پاسخ منبع وجود ندارد.');
+  final out=<SportsLeague>[];
+  for(final x in data){if(x is! Map)continue;final raw=x['id'];final id=raw is num?raw.toInt():int.tryParse('$raw');final name=(x['name']??x['title']??'').toString().trim();if(id!=null&&name.isNotEmpty)out.add(SportsLeague(id,name));}
+  if(out.isEmpty)throw const SportsApiException('لیگی برای این رشته دریافت نشد.');return out;
+ }
+ Future<SportsStandings> loadStandings(String sport,SportsLeague league) async {
+  final view=await _get('/v2.0/$sport/leagues/${league.id}');
+  if(view is! Map)throw const SportsApiException('ساختار صفحه لیگ معتبر نیست.');
+  String? href;final tabs=view['tabs'];
+  if(tabs is List){for(final tab in tabs){if(tab is! Map||tab['_links'] is! List)continue;for(final link in tab['_links'] as List){if(link is! Map)continue;final u=(link['href']??'').toString();if(RegExp(r'/(standing(/live)?|multi-standing)$').hasMatch(u)){href=u;break;}}if(href!=null)break;}}
+  if(href==null)throw const SportsApiException('جدول رده‌بندی برای این لیگ در منبع پیدا نشد.');
+  final data=await _get(href);final groups=<SportsStandingGroup>[];
+  List<SportsStandingRow> rows(dynamic list){if(list is! List)return const [];return [for(var i=0;i<list.length;i++)if(list[i] is Map)SportsStandingRow.fromJson(Map<String,dynamic>.from(list[i] as Map),i+1)];}
+  if(data is Map&&data['standings'] is List){for(final g in data['standings'] as List){if(g is Map)groups.add(SportsStandingGroup((g['title']??'گروه').toString(),rows(g['teams'])));}}
+  else if(data is Map){groups.add(SportsStandingGroup('جدول اصلی',rows(data['teams'])));}
+  if(groups.every((g)=>g.rows.isEmpty))throw const SportsApiException('جدول دریافت شد اما ردیف قابل‌نمایشی نداشت.');
+  final raw=view['link'];final page=raw is String&&raw.startsWith('http')?raw:'$_site/league/${league.id}';
+  return SportsStandings(leagueName:(view['name']??league.name).toString(),updatedAt:view['persianLastModified']?.toString(),pageUrl:page,groups:groups);
+ }
+ Future<String?> loadArticleText(int newsId) async {
+  final payload=await _get('/v1.0/news/$newsId');
+  if(payload is! Map)return null;
+  final body=payload['body']??payload['text']??payload['shortDescription'];
+  if(body==null)return null;
+  final value=body.toString().trim();
+  return value.isEmpty?null:value;
+ }
+ Future<List<SportsMediaItem>> loadMostReadNews({int take=8}) async {
+  final d=await _get('/v1.0/news/archive/most-visited',query:{'skip':'0','take':'$take'});final items=d is Map?d['items']:null;if(items is! List)return const [];
+  return [for(final x in items)if(x is Map&&x['id']!=null)SportsMediaItem(id:'${x['id']}',title:(x['title']??'خبر ورزشی').toString(),url:_safe(x['link'])??'$_site/news/${x['id']}',type:'news',imageUrl:_image(x),views:x['viewCountHumanReadable']?.toString(),publishedAt:x['persianPublishedOn']?.toString())];
+ }
+ Future<List<SportsMediaItem>> loadVideos({int take=8}) async {
+  final d=await _get('/v1.0/videos',query:{'skip':'0','take':'$take'});final items=d is Map?d['items']:null;if(items is! List)return const [];
+  return [for(final x in items)if(x is Map&&x['id']!=null)SportsMediaItem(id:'${x['id']}',title:(x['title']??'ویدئوی ورزشی').toString(),url:'https://video.varzesh3.com/video/${x['id']}',type:'video',imageUrl:_image(x),views:x['viewCountHumanReadable']?.toString(),publishedAt:x['persianPublishedOn']?.toString())];
+ }
+ String? _image(Map x){for(final k in const ['thumbnailUrl','thumbnail','poster','imageUrl','image','cover']){final u=_safe(x[k]);if(u!=null)return u;}return null;}
+ String? _safe(dynamic v){if(v is! String||v.trim().isEmpty)return null;final u=Uri.tryParse(v.trim());if(u==null||!{'http','https'}.contains(u.scheme))return null;return u.toString();}
+ void dispose()=>_client.close();
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/telegram/telegram_page.dart
+##########################################################################################
+import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+import '../../core/util.dart';
+import 'telegram_service.dart';
+
+const _baleChannel = 'https://ble.ir/drmoosavi11';
+
+class TelegramPage extends StatefulWidget {
+  const TelegramPage({super.key});
+  @override
+  State<TelegramPage> createState() => _TelegramPageState();
+}
+
+class _TelegramPageState extends State<TelegramPage> {
+  Timer? _poll;
+  String _query = '';
+  String? _channel;
+
+  @override
+  void initState() {
+    super.initState();
+    telegramService.refresh();
+    _poll = Timer.periodic(const Duration(minutes: 2), (_) {
+      if (telegramService.channels.isNotEmpty) telegramService.refresh();
+    });
+  }
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _open(String value) async {
+    final uri = Uri.tryParse(value);
+    if (uri != null && await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
+  Future<void> _add() async {
+    final c = TextEditingController();
+    final value = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('افزودن کانال عمومی تلگرام'),
+        content: TextField(
+          controller: c,
+          textDirection: TextDirection.ltr,
+          decoration: const InputDecoration(hintText: '@channel_name یا https://t.me/channel'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('لغو')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, c.text.trim()), child: const Text('افزودن')),
+        ],
+      ),
+    );
+    c.dispose();
+    if (value != null && value.isNotEmpty) await telegramService.addChannel(value);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: telegramService,
+    builder: (context, _) {
+      final messages = telegramService.messages.where((m) =>
+        (_channel == null || m.channel == _channel) &&
+        (_query.isEmpty || m.text.toLowerCase().contains(_query.toLowerCase()))
+      ).toList();
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('کانال‌های تلگرام'),
+          actions: [
+            IconButton(tooltip: 'کانال بله', onPressed: () => _open(_baleChannel), icon: const Icon(Icons.send_rounded)),
+            IconButton(tooltip: 'بروزرسانی', onPressed: telegramService.refresh, icon: const Icon(Icons.refresh_rounded)),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton(onPressed: _add, child: const Icon(Icons.add)),
+        body: Column(children: [
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: TextField(
+              onChanged: (v) => setState(() => _query = v),
+              decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'جست‌وجو در پیام‌های ذخیره‌شده', border: OutlineInputBorder(), isDense: true),
+            ),
+          ),
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 12),
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.send_rounded)),
+              title: const Text('کانال دکتر موسوی در پیام‌رسان بله'),
+              subtitle: const Text('ble.ir/drmoosavi11'),
+              trailing: const Icon(Icons.open_in_new_rounded),
+              onTap: () => _open(_baleChannel),
+            ),
+          ),
+          SizedBox(height: 48, child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            children: [
+              Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: ChoiceChip(label: const Text('همه'), selected: _channel == null, onSelected: (_) => setState(() => _channel = null))),
+              for (final channel in telegramService.channels)
+                Padding(padding: const EdgeInsets.symmetric(horizontal: 4), child: GestureDetector(
+                  onLongPress: () => telegramService.removeChannel(channel),
+                  child: ChoiceChip(label: Text('@$channel'), selected: _channel == channel, onSelected: (_) => setState(() => _channel = channel)),
+                )),
+            ],
+          )),
+          if (telegramService.refreshing) const LinearProgressIndicator(minHeight: 2),
+          Expanded(child: RefreshIndicator(
+            onRefresh: telegramService.refresh,
+            child: messages.isEmpty
+              ? ListView(children: const [
+                  SizedBox(height: 100),
+                  Center(child: Padding(padding: EdgeInsets.all(24), child: Text('هنوز پیامی ذخیره نشده است. با + یک کانال عمومی اضافه کن.', textAlign: TextAlign.center))),
+                ])
+              : ListView.builder(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  itemCount: messages.length,
+                  itemBuilder: (context, index) {
+                    final message = messages[index];
+                    return Card(
+                      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                      child: InkWell(
+                        onTap: () => _open(message.id),
+                        child: Padding(padding: const EdgeInsets.all(12), child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('@${message.channel} • ${timeAgo(message.time)}', style: TextStyle(fontSize: 11, color: Theme.of(context).colorScheme.primary)),
+                            if (message.image != null) Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: ClipRRect(borderRadius: BorderRadius.circular(10), child: CachedNetworkImage(imageUrl: message.image!, errorWidget: (_, __, ___) => const SizedBox())),
+                            ),
+                            if (message.text.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(message.text, maxLines: 8, overflow: TextOverflow.ellipsis)),
+                          ],
+                        )),
+                      ),
+                    );
+                  },
+                ),
+          )),
+        ]),
+      );
+    },
+  );
+}
+
+class InstagramPage extends StatefulWidget {
+  const InstagramPage({super.key});
+  @override
+  State<InstagramPage> createState() => _InstagramPageState();
+}
+
+class _InstagramPageState extends State<InstagramPage> {
+  final _profile = TextEditingController();
+  String? _savedProfile;
+
+  @override
+  void dispose() {
+    _profile.dispose();
+    super.dispose();
+  }
+
+  Future<void> _open(String value) async {
+    var link = value.trim();
+    if (link.startsWith('@')) link = 'https://www.instagram.com/${link.substring(1)}';
+    if (!link.startsWith('http')) link = 'https://www.instagram.com/$link';
+    final uri = Uri.tryParse(link);
+    if (uri != null && await canLaunchUrl(uri)) await launchUrl(uri, mode: LaunchMode.externalApplication);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('اینستاگرام و استوری‌ها')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      const Icon(Icons.camera_alt_rounded, size: 54, color: Color(0xFFE879A9)),
+      const SizedBox(height: 12),
+      const Text('افزودن پیج اینستاگرام', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 19)),
+      const SizedBox(height: 10),
+      TextField(controller: _profile, textDirection: TextDirection.ltr, decoration: const InputDecoration(labelText: 'لینک پیج یا نام کاربری', hintText: 'https://instagram.com/example', border: OutlineInputBorder())),
+      const SizedBox(height: 8),
+      FilledButton.icon(onPressed: () {
+        if (_profile.text.trim().isEmpty) return;
+        setState(() => _savedProfile = _profile.text.trim());
+      }, icon: const Icon(Icons.add_link_rounded), label: const Text('ثبت پیج')),
+      if (_savedProfile != null) Card(child: ListTile(
+        leading: const Icon(Icons.account_circle_rounded),
+        title: Text(_savedProfile!, textDirection: TextDirection.ltr),
+        trailing: IconButton(icon: const Icon(Icons.open_in_new), onPressed: () => _open(_savedProfile!)),
+      )),
+      const Divider(height: 30),
+      Card(child: ListTile(
+        leading: const Icon(Icons.send_rounded),
+        title: const Text('کانال رسمی در پیام‌رسان بله'),
+        subtitle: const Text('https://ble.ir/drmoosavi11', textDirection: TextDirection.ltr),
+        trailing: const Icon(Icons.open_in_new),
+        onTap: () => _open('https://ble.ir/drmoosavi11'),
+      )),
+      const SizedBox(height: 14),
+      const Text(
+        'محدودیت دسترسی: دریافت خودکار استوری پیج‌های دیگر از API رسمی عمومی اینستاگرام پشتیبانی نمی‌شود. این نسخه پیج را ذخیره و در برنامه اصلی باز می‌کند؛ برای آرشیو خودکار استوری، اتصال مجاز صاحب حساب و سرویس رسمی/مجاز سمت‌سرور لازم است. محتوای بله نیز در این نسخه از طریق پیوند کانال باز می‌شود و ادعای استخراج خودکار عکس و ویدئو نداریم.',
+        textAlign: TextAlign.justify,
+        style: TextStyle(color: Colors.grey, height: 1.8, fontSize: 12),
+      ),
+    ]),
+  );
+}
+
+
+
+##########################################################################################
+FILE: .anio_overlay/lib/features/telegram/telegram_service.dart
+##########################################################################################
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html;
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class TelegramMessage {
+  final String channel;
+  final String id;
+  final String text;
+  final String? image;
+  final DateTime time;
+
+  const TelegramMessage({
+    required this.channel,
+    required this.id,
+    required this.text,
+    required this.time,
+    this.image,
+  });
+
+  Map<String, Object?> toJson() => {
+        'channel': channel,
+        'id': id,
+        'text': text,
+        'image': image,
+        'time': time.toIso8601String(),
+      };
+
+  factory TelegramMessage.fromJson(Map<String, dynamic> json) {
+    return TelegramMessage(
+      channel: json['channel'] as String? ?? '',
+      id: json['id'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      image: json['image'] as String?,
+      time: DateTime.tryParse(json['time'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
+class TelegramService extends ChangeNotifier {
+  TelegramService({http.Client? client}) : _client = client ?? http.Client();
+
+  static const _channelsKey = 'anio.telegram.channels.v1';
+  static const _messagesKey = 'anio.telegram.messages.v1';
+  final http.Client _client;
+  List<String> channels = [];
+  List<TelegramMessage> messages = [];
+  bool refreshing = false;
+  bool _loaded = false;
+
+  Future<void> load() => _loadCache();
+
+  Future<void> _loadCache() async {
+    if (_loaded) return;
+    // Mark loaded only after storage succeeds, so a transient storage error
+    // does not permanently disable future cache-loading attempts.
+    final prefs = await SharedPreferences.getInstance();
+    channels = prefs.getStringList(_channelsKey) ?? [];
+    final raw = prefs.getString(_messagesKey);
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          messages = [
+            for (final item in decoded)
+              if (item is Map)
+                TelegramMessage.fromJson(Map<String, dynamic>.from(item)),
+          ];
+        }
+      } catch (_) {
+        messages = [];
+      }
+    }
+    _loaded = true;
+  }
+
+  String? _normalizeChannel(String raw) {
+    var value = raw.trim();
+    if (value.startsWith('https://t.me/')) {
+      value = value.substring('https://t.me/'.length);
+    } else if (value.startsWith('http://t.me/')) {
+      value = value.substring('http://t.me/'.length);
+    } else if (value.startsWith('t.me/')) {
+      value = value.substring('t.me/'.length);
+    }
+    value = value.replaceFirst(RegExp(r'^@'), '').split('/').first.trim();
+    if (!RegExp(r'^[A-Za-z0-9_]{5,64}$').hasMatch(value)) return null;
+    return value;
+  }
+
+  Future<void> addChannel(String raw) async {
+    await _loadCache();
+    final channel = _normalizeChannel(raw);
+    if (channel == null) return;
+    if (!channels.contains(channel)) channels = [...channels, channel];
+    await _save();
+    notifyListeners();
+    await refresh();
+  }
+
+  Future<void> removeChannel(String channel) async {
+    await _loadCache();
+    channels = channels.where((item) => item != channel).toList();
+    messages = messages.where((item) => item.channel != channel).toList();
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> refresh() async {
+    await _loadCache();
+    if (refreshing || channels.isEmpty) return;
+    refreshing = true;
+    notifyListeners();
+    try {
+      final collected = <TelegramMessage>[];
+      for (final channel in channels) {
+        try {
+          final uri = Uri.https('t.me', '/s/$channel');
+          final response = await _client.get(uri, headers: const {
+            'User-Agent': 'Mozilla/5.0 (compatible; ANIO/1.0)',
+            'Accept': 'text/html,application/xhtml+xml',
+          }).timeout(const Duration(seconds: 15));
+          if (response.statusCode != 200) continue;
+          final document = html.parse(utf8.decode(response.bodyBytes));
+          for (final node in document.querySelectorAll('.tgme_widget_message_wrap')) {
+            final text = node.querySelector('.tgme_widget_message_text')?.text.trim() ?? '';
+            final dateNode = node.querySelector('time');
+            final time = DateTime.tryParse(dateNode?.attributes['datetime'] ?? '') ??
+                DateTime.now();
+            final href = node.querySelector('a.tgme_widget_message_date')?.attributes['href'];
+            final postId = node.querySelector('.tgme_widget_message')?.attributes['data-post'];
+            final imageNode = node.querySelector('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb');
+            final style = imageNode?.attributes['style'] ?? '';
+            final imageMatch = RegExp(r'''url\(['"]?(.*?)['"]?\)''').firstMatch(style);
+            final image = imageMatch?.group(1);
+            if (text.isEmpty && image == null) continue;
+
+            // Telegram normally exposes a permalink; data-post is a stable
+            // fallback. Never collapse multiple posts onto the channel URL.
+            final parsedHref = Uri.tryParse(href ?? '');
+            final safeHref = parsedHref != null &&
+                    parsedHref.scheme == 'https' &&
+                    parsedHref.host == 't.me' &&
+                    parsedHref.pathSegments.length >= 2
+                ? parsedHref.toString()
+                : null;
+            final stablePostId = postId != null &&
+                    RegExp('^' + RegExp.escape(channel) + r'/\d+$').hasMatch(postId)
+                ? 'https://t.me/$postId'
+                : null;
+            final messageId = safeHref ?? stablePostId;
+            if (messageId == null) {
+              // A message without a stable identity cannot be safely merged
+              // with the offline cache; skip it rather than overwrite others.
+              continue;
+            }
+            collected.add(TelegramMessage(
+              channel: channel,
+              id: messageId,
+              text: text,
+              image: image,
+              time: time,
+            ));
+          }
+        } catch (_) {
+          // Keep cached messages when a public channel is temporarily unavailable.
+        }
+      }
+      final merged = <String, TelegramMessage>{};
+      for (final item in [...messages, ...collected]) {
+        merged[item.id] = item;
+      }
+      messages = merged.values.toList()
+        ..sort((a, b) => b.time.compareTo(a.time));
+      if (messages.length > 300) messages = messages.take(300).toList();
+      await _save();
+    } finally {
+      // Always release the refresh state and repaint, even if persistence fails.
+      refreshing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_channelsKey, channels);
+    await prefs.setString(
+      _messagesKey,
+      jsonEncode(messages.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+}
+
+final telegramService = TelegramService();
+
+
+
+##########################################################################################
+FILE: .anio_overlay/pubspec.yaml
+##########################################################################################
+name: anio
+description: ANIO - All News in One. Persian news, smart summaries, Telegram and games.
+publish_to: "none"
+version: 0.1.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  http: ^1.2.2
+  xml: ^6.5.0
+  html: ^0.15.4
+  path_provider: ^2.1.4
+  url_launcher: ^6.3.0
+  shared_preferences: ^2.3.2
+  cached_network_image: ^3.4.1
+  share_plus: ^10.0.0
+  audioplayers: ^6.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+
+
+
+##########################################################################################
+FILE: .anio_overlay/tool/build_android_arm64.sh
+##########################################################################################
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# ANIO universal multi-ABI APK builder and verifier.
+# Usage: bash tool/build_android_arm64.sh [project-directory]
+PROJECT_DIR="${1:-.}"
+EXPECTED_PKG="${ANIO_EXPECTED_PACKAGE:-com.anio.app}"
+EXPECTED_VERSION_NAME="${ANIO_VERSION_NAME:-0.2.1}"
+EXPECTED_VERSION_CODE="${ANIO_VERSION_CODE:-3}"
+EXPECTED_MIN_SDK="${ANIO_MIN_SDK:-24}"
+EXPECTED_TARGET_SDK="${ANIO_TARGET_SDK:-36}"
+BUILD_MODE="${ANIO_BUILD_MODE:-debug}"
+REQUIRE_RELEASE_SIGNING="${REQUIRE_RELEASE_SIGNING:-0}"
+
+cd "$PROJECT_DIR"
+for command in flutter python3 unzip sha256sum; do
+  command -v "$command" >/dev/null 2>&1 || { echo "ERROR: missing command: $command" >&2; exit 1; }
+done
+
+echo "=== ANIO multi-architecture build preflight ==="
+test -f pubspec.yaml || { echo "ERROR: pubspec.yaml missing" >&2; exit 1; }
+test -f android/app/src/main/AndroidManifest.xml || { echo "ERROR: AndroidManifest.xml missing" >&2; exit 1; }
+[[ "$BUILD_MODE" == "debug" || "$BUILD_MODE" == "release" ]] || { echo "ERROR: unsupported build mode: $BUILD_MODE" >&2; exit 1; }
+
+if [[ "$BUILD_MODE" == "release" || "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  for key in ANIO_UPLOAD_KEYSTORE_BASE64 ANIO_KEYSTORE_PASSWORD ANIO_KEY_ALIAS ANIO_KEY_PASSWORD; do
+    [[ -n "$(printenv "$key" || true)" ]] || { echo "ERROR: missing release secret: $key" >&2; exit 1; }
+  done
+  mkdir -p android/app
+  printf '%s' "$ANIO_UPLOAD_KEYSTORE_BASE64" | base64 --decode > android/app/anio-upload-key.jks
+  test -s android/app/anio-upload-key.jks
+  keytool -list -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" -alias "$ANIO_KEY_ALIAS" >/dev/null
+  cat > android/key.properties <<EOF
+storePassword=$ANIO_KEYSTORE_PASSWORD
+keyPassword=$ANIO_KEY_PASSWORD
+keyAlias=$ANIO_KEY_ALIAS
+storeFile=app/anio-upload-key.jks
+EOF
+  echo "Persistent release keystore and alias validated."
+elif [[ "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  echo "ERROR: release signing is required but unavailable." >&2
+  exit 1
+else
+  echo "DEBUG signing selected: private testing only."
+fi
+
+if [[ "${ANIO_SECURITY_HARDENING_APPLIED:-0}" != "1" && -f tool/apply_security_hardening.py ]]; then
+  python3 tool/apply_security_hardening.py
+fi
+
+echo "=== Resolve dependencies and build one multi-architecture APK ==="
+flutter pub get
+BUILD_ARGS=(apk "--build-name=$EXPECTED_VERSION_NAME" "--build-number=$EXPECTED_VERSION_CODE" --target-platform android-arm,android-arm64,android-x64)
+if [[ "$BUILD_MODE" == "release" ]]; then BUILD_ARGS+=(--release); APK_NAME="app-release.apk"; else BUILD_ARGS+=(--debug); APK_NAME="app-debug.apk"; fi
+flutter build "${BUILD_ARGS[@]}"
+
+APK_PATH="build/app/outputs/flutter-apk/$APK_NAME"
+[[ -s "$APK_PATH" ]] || { echo "ERROR: expected output missing: $APK_PATH" >&2; ls -lah build/app/outputs/flutter-apk/ || true; exit 1; }
+
+echo "=== Validate archive, ABI, metadata and signature ==="
+unzip -tq "$APK_PATH"
+python3 - "$APK_PATH" <<'PY'
+import sys, zipfile
+apk = sys.argv[1]
+with zipfile.ZipFile(apk) as z:
+    bad = z.testzip()
+    if bad:
+        raise SystemExit(f"Corrupt ZIP entry: {bad}")
+    names = z.namelist()
+    libs = [n for n in names if n.startswith("lib/") and n.endswith(".so")]
+    abis = sorted({n.split("/")[1] for n in libs if len(n.split("/")) > 2})
+required = {"arm64-v8a", "armeabi-v7a"}
+missing = sorted(required - set(abis))
+if missing:
+    raise SystemExit("ERROR: APK is missing required phone ABIs: " + ", ".join(missing))
+print("PASS: phone ABIs present: " + ", ".join(abis))
+if "x86_64" not in abis:
+    print("INFO: x86_64 libraries are optional for ARM-based phones.")
+PY
+
+BT_DIR="$(find "${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+AAPT="$BT_DIR/aapt"; APKSIGNER="$BT_DIR/apksigner"; ZIPALIGN="$BT_DIR/zipalign"
+for tool in "$AAPT" "$APKSIGNER" "$ZIPALIGN"; do
+  [[ -x "$tool" ]] || { echo "ERROR: Android build tool missing: $tool" >&2; exit 1; }
+done
+"$ZIPALIGN" -c -v 4 "$APK_PATH"
+"$APKSIGNER" verify --verbose "$APK_PATH"
+BADGING="$("$AAPT" dump badging "$APK_PATH")"
+printf '%s\n' "$BADGING"
+python3 - "$BADGING" "$EXPECTED_PKG" "$EXPECTED_VERSION_NAME" "$EXPECTED_VERSION_CODE" "$EXPECTED_MIN_SDK" "$EXPECTED_TARGET_SDK" <<'PY'
+import re, sys
+info, pkg, name, code, min_sdk, target_sdk = sys.argv[1:]
+m = re.search(r"package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", info)
+if not m:
+    raise SystemExit("ERROR: malformed APK package/version metadata")
+actual_pkg, actual_code, actual_name = m.groups()
+if (actual_pkg, actual_name, actual_code) != (pkg, name, code):
+    raise SystemExit(f"ERROR: found {actual_pkg} {actual_name}+{actual_code}; expected {pkg} {name}+{code}")
+mi = re.search(r"sdkVersion:'([0-9]+)'", info)
+ta = re.search(r"targetSdkVersion:'([0-9]+)'", info)
+if not mi or int(mi.group(1)) != int(min_sdk) or int(mi.group(1)) > 30:
+    raise SystemExit(f"ERROR: minSdk mismatch/incompatible: {mi.group(1) if mi else 'missing'}")
+if not ta or int(ta.group(1)) != int(target_sdk):
+    raise SystemExit(f"ERROR: targetSdk mismatch: {ta.group(1) if ta else 'missing'}")
+if "application-label:'ANIO'" not in info:
+    raise SystemExit("ERROR: launcher label ANIO missing")
+native = re.search(r"^native-code: (.+)$", info, re.MULTILINE)
+if not native or "'arm64-v8a'" not in native.group(1) or "'armeabi-v7a'" not in native.group(1):
+    raise SystemExit("ERROR: APK metadata must include arm64-v8a and armeabi-v7a")
+print(f"PASS: {actual_pkg} {actual_name}+{actual_code}; minSdk={mi.group(1)} targetSdk={ta.group(1)}; multi-ABI={native.group(1)}")
+PY
+"$AAPT" dump permissions "$APK_PATH" | tee apk-permissions.txt
+grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt || { echo "ERROR: INTERNET permission missing" >&2; exit 1; }
+
+if [[ "$BUILD_MODE" == "release" || "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  "$APKSIGNER" verify --print-certs "$APK_PATH" | tee apk-signature.txt
+  EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+  [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "ERROR: APK certificate does not match persistent ANIO key" >&2; exit 1; }
+  echo "PASS: persistent release certificate fingerprint matches."
+else
+  echo "PASS: debug signature verified; private testing only."
+fi
+
+FINAL_APK="build/app/outputs/flutter-apk/Anio.apk"
+cp "$APK_PATH" "$FINAL_APK"
+"$ZIPALIGN" -c 4 "$FINAL_APK"
+"$APKSIGNER" verify --verbose "$FINAL_APK"
+sha256sum "$FINAL_APK" | tee Anio.apk.sha256
+ls -lh "$FINAL_APK"
+echo "SUCCESS: verified multi-architecture APK: $FINAL_APK"
+
+
+
+##########################################################################################
+FILE: .github/scripts/audit_anio_project.py
+##########################################################################################
+#!/usr/bin/env python3
+"""Deep ANIO source audit: imports, names, Unicode controls, assets, XML and Gradle identity."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import unicodedata
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+PROJECT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("src/mustang720").resolve()
+SUMMARY = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+MANIFEST = PROJECT / "pubspec.yaml"
+DART_ROOT = PROJECT / "lib"
+errors: list[str] = []
+warnings: list[str] = []
+counts: Counter[str] = Counter()
+
+
+def fail(message: str) -> None:
+    errors.append(message)
+
+
+def dependency_names(text: str) -> set[str]:
+    result: set[str] = set()
+    active = False
+    for line in text.splitlines():
+        if re.match(r"^(dependencies|dev_dependencies):\s*$", line):
+            active = True
+            continue
+        if active and line and not line.startswith(" "):
+            active = False
+        if active:
+            match = re.match(r"^  ([A-Za-z0-9_]+):", line)
+            if match:
+                result.add(match.group(1))
+    return result
+
+
+if not MANIFEST.is_file() or not (DART_ROOT / "main.dart").is_file():
+    raise SystemExit(f"ANIO project manifest or lib/main.dart missing under {PROJECT}")
+
+pubspec = MANIFEST.read_text(encoding="utf-8")
+package_match = re.search(r"(?m)^name:\s*([A-Za-z0-9_]+)\s*$", pubspec)
+if not package_match:
+    fail("pubspec.yaml has no valid top-level package name")
+package_name = package_match.group(1) if package_match else ""
+dependencies = dependency_names(pubspec)
+dart_files = sorted(DART_ROOT.rglob("*.dart"))
+if not dart_files:
+    fail("No Dart source files were found")
+
+relative_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""")
+package_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]package:([^/]+)/""")
+declarations = Counter()
+declaration_locations: dict[str, list[str]] = {}
+for path in dart_files:
+    rel = path.relative_to(PROJECT).as_posix()
+    counts["dart_files"] += 1
+    try:
+        raw = path.read_bytes()
+        source = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"Invalid UTF-8 in {rel}: {exc}")
+        continue
+    if b"\x00" in raw:
+        fail(f"NUL byte in Dart source: {rel}")
+    if "\ufffd" in source:
+        fail(f"Unicode replacement character U+FFFD in Dart source: {rel}")
+    for ch in source:
+        code = ord(ch)
+        if (unicodedata.category(ch) == "Cc" and ch not in "\n\r\t") or code in range(0x202A, 0x202F) or code in range(0x2066, 0x206A):
+            fail(f"Suspicious control/bidirectional character U+{code:04X} in {rel}")
+            break
+    for match in relative_pattern.finditer(source):
+        uri = match.group(1)
+        if ":" in uri or uri.startswith("/"):
+            continue
+        target = (path.parent / uri).resolve()
+        if not target.is_file():
+            fail(f"Unresolved local Dart URI: {rel} -> {uri}")
+    for match in package_pattern.finditer(source):
+        dep = match.group(1)
+        if dep not in {"flutter", "flutter_localizations", package_name} and dep not in dependencies:
+            fail(f"Package import '{dep}' in {rel} is absent from pubspec dependencies")
+    for match in re.finditer(r"(?m)^\s*(?:abstract\s+)?(?:class|enum|mixin|extension\s+type)\s+([A-Za-z][A-Za-z0-9_]*)", source):
+        symbol = match.group(1)
+        if not symbol.startswith("_"):
+            declarations[symbol] += 1
+            declaration_locations.setdefault(symbol, []).append(rel)
+
+for symbol, total in declarations.items():
+    if total > 1:
+        locations = ", ".join(declaration_locations[symbol])
+        warnings.append(f"Repeated public Dart symbol '{symbol}' appears in: {locations}")
+
+counts["public_symbols"] = sum(declarations.values())
+counts["package_dependencies"] = len(dependencies)
+
+# Check literal local asset paths and pubspec asset declarations.
+asset_roots = set()
+for match in re.finditer(r"(?m)^\s*assets:\s*$", pubspec):
+    tail = pubspec[match.end():]
+    for line in tail.splitlines():
+        if line and not line.startswith(" "):
+            break
+        item = re.match(r"^\s+-\s+(.+?)\s*$", line)
+        if item:
+            asset_roots.add(item.group(1).strip("'\""))
+for path in PROJECT.rglob("*.dart"):
+    if any(part in {".dart_tool", "build"} for part in path.parts):
+        continue
+    source = path.read_text(encoding="utf-8", errors="replace")
+    for match in re.finditer(r"""(?:Image\.asset|AssetImage|rootBundle\.load)\(\s*['"]([^'"]+)['"]""", source):
+        asset = match.group(1)
+        if asset.startswith(("http:", "https:", "package:")):
+            continue
+        if not (PROJECT / asset).is_file() and not any(asset.startswith(root.rstrip("/") + "/") for root in asset_roots):
+            fail(f"Referenced local asset is missing or not declared: {path.relative_to(PROJECT)} -> {asset}")
+
+android = PROJECT / "android"
+xml_manifest = android / "app/src/main/AndroidManifest.xml"
+if not xml_manifest.is_file():
+    fail("AndroidManifest.xml missing")
+else:
+    try:
+        root = ET.parse(xml_manifest).getroot()
+        android_ns = "{http://schemas.android.com/apk/res/android}"
+        app = root.find("application")
+        if app is None:
+            fail("Android manifest has no application element")
+        elif app.attrib.get(android_ns + "label") != "ANIO":
+            fail("Android application label is not ANIO")
+        if not any(p.attrib.get(android_ns + "name") == "android.permission.INTERNET" for p in root.findall("uses-permission")):
+            fail("Android INTERNET permission is missing")
+    except ET.ParseError as exc:
+        fail(f"AndroidManifest.xml is malformed: {exc}")
+
+gradle_candidates = [android / "app/build.gradle.kts", android / "app/build.gradle"]
+gradle_file = next((p for p in gradle_candidates if p.is_file()), None)
+if gradle_file is None:
+    fail("Android app Gradle build file is missing")
+else:
+    gradle = gradle_file.read_text(encoding="utf-8")
+    if "com.anio.app" not in gradle:
+        fail("Android applicationId/namespace does not include com.anio.app")
+    if "versionCode = 3" not in gradle and not re.search(r"versionCode\s+3", gradle):
+        fail("Android versionCode is not 3")
+    if '"0.2.1"' not in gradle:
+        fail("Android versionName is not 0.2.1")
+
+merge_manifest = PROJECT / ".anio-source-merge-manifest.json"
+if not merge_manifest.is_file():
+    fail("Auditable source-merge manifest is missing")
+else:
+    try:
+        merge = json.loads(merge_manifest.read_text(encoding="utf-8"))
+        counts["source_archive_files"] = int(merge.get("base_file_count", 0))
+        counts["overlay_files"] = int(merge.get("overlay_file_count", 0))
+        counts["reviewed_collisions"] = len(merge.get("reviewed_collisions", []))
+        if not merge.get("source_sha256"):
+            fail("Source merge manifest has no archive SHA-256")
+    except (ValueError, TypeError) as exc:
+        fail(f"Source merge manifest is invalid JSON: {exc}")
+
+# Inspect repository names and unexpected control characters without rejecting Persian/ZWNJ text.
+for path in PROJECT.rglob("*"):
+    if not path.is_file():
+        continue
+    counts["project_files"] += 1
+    for part in path.relative_to(PROJECT).parts:
+        if any(unicodedata.category(ch) == "Cc" for ch in part):
+            fail(f"Control character in project path: {path.relative_to(PROJECT)}")
+            break
+
+print("ANIO deep source audit")
+for key, value in sorted(counts.items()):
+    print(f"  {key}: {value}")
+for warning in warnings:
+    print("WARNING: " + warning)
+for error in errors:
+    print("ERROR: " + error)
+if errors:
+    report = "## ANIO deep source audit — FAILED\n" + "\n".join(f"- {x}" for x in errors[:80]) + "\n"
+    with SUMMARY.open("a", encoding="utf-8") as out:
+        out.write(report)
+    raise SystemExit(f"ANIO deep source audit found {len(errors)} blocking issue(s)")
+report = [
+    "## ANIO deep source audit — PASSED",
+    f"- Project files inspected: {counts['project_files']}",
+    f"- Dart files inspected: {counts['dart_files']}",
+    f"- Public Dart symbols inventoried: {counts['public_symbols']}",
+    f"- Declared package dependencies: {counts['package_dependencies']}",
+    f"- Uploaded archive files recorded: {counts['source_archive_files']}",
+    f"- Overlay files recorded: {counts['overlay_files']}",
+    f"- Reviewed merge collisions: {counts['reviewed_collisions']}",
+]
+if warnings:
+    report.append(f"- Non-blocking repeated public symbol names: {len(warnings)} (see log)")
+with SUMMARY.open("a", encoding="utf-8") as out:
+    out.write("\n".join(report) + "\n")
+print("ANIO deep source audit PASSED")
+
+
+
+##########################################################################################
+FILE: .github/scripts/merge_anio_sources.py
+##########################################################################################
+#!/usr/bin/env python3
+"""Deterministic, auditable merge of the uploaded ANIO source and proven overlay."""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+ALLOWED_COLLISIONS = {
+    "pubspec.yaml": "overlay manifest is the maintained superset (includes audio and test dependencies)",
+    "lib/main.dart": "overlay entry point integrates the responsive ANIO dashboard and feature navigation",
+    "lib/features/telegram/telegram_page.dart": "overlay contains the validated Telegram UI integration",
+    "lib/features/telegram/telegram_service.dart": "overlay contains the validated Telegram service integration",
+}
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def dependency_names(path: Path) -> set[str]:
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.strip() == "dependencies:")
+    except StopIteration:
+        return set()
+    names: set[str] = set()
+    for line in lines[start + 1:]:
+        if line and not line.startswith(" "):
+            break
+        if line.startswith("  ") and not line.startswith("    "):
+            key = line.strip().split(":", 1)[0]
+            if key:
+                names.add(key)
+    return names
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        raise SystemExit("usage: merge_anio_sources.py SOURCE.zip OVERLAY_DIR DEST_DIR")
+    archive, overlay, destination = map(Path, sys.argv[1:])
+    if not archive.is_file() or not overlay.is_dir():
+        raise SystemExit("Source archive or overlay directory is missing")
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="anio-source-") as temp:
+        extracted = Path(temp)
+        with zipfile.ZipFile(archive) as bundle:
+            bad = bundle.testzip()
+            if bad:
+                raise SystemExit(f"Corrupt source archive entry: {bad}")
+            members = bundle.namelist()
+            for member in members:
+                item = PurePosixPath(member)
+                if item.is_absolute() or ".." in item.parts:
+                    raise SystemExit(f"Unsafe archive path rejected: {member}")
+            bundle.extractall(extracted)
+
+        roots = [p for p in extracted.iterdir() if p.is_dir()]
+        base = extracted / "mustang720"
+        if not base.is_dir():
+            raise SystemExit("Archive must contain the expected top-level mustang720/ directory")
+        shutil.copytree(base, destination)
+
+    base_dependencies = dependency_names(destination / "pubspec.yaml")
+    overlay_dependencies = dependency_names(overlay / "pubspec.yaml")
+    missing = sorted(base_dependencies - overlay_dependencies)
+    if missing:
+        raise SystemExit("Overlay pubspec would drop source dependencies: " + ", ".join(missing))
+
+    collisions: list[dict[str, str]] = []
+    overlay_files = sorted(p for p in overlay.rglob("*") if p.is_file())
+    for source in overlay_files:
+        relative = source.relative_to(overlay).as_posix()
+        target = destination / relative
+        if target.exists():
+            reason = ALLOWED_COLLISIONS.get(relative)
+            if reason is None:
+                raise SystemExit(f"Unreviewed source collision; refusing silent overwrite: {relative}")
+            collisions.append({"path": relative, "resolution": "overlay", "reason": reason})
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+    manifest = {
+        "source_archive": archive.name,
+        "source_sha256": sha256(archive),
+        "base_file_count": sum(1 for p in destination.rglob("*") if p.is_file()),
+        "overlay_file_count": len(overlay_files),
+        "reviewed_collisions": collisions,
+        "policy": "keep all non-conflicting source modules; overlay only explicitly reviewed integration files; never silently delete source files",
+    }
+    (destination / ".anio-source-merge-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print("ANIO source merge passed")
+    print(f"Archive SHA-256: {manifest['source_sha256']}")
+    print(f"Overlay files: {len(overlay_files)}; reviewed collisions: {len(collisions)}")
+    for item in collisions:
+        print(f"  {item['path']} -> overlay ({item['reason']})")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+##########################################################################################
+FILE: .github/workflows/Build.yml
+##########################################################################################
+name: Build ANIO Android APK
+
+# Build one multi-ABI Android APK for ARMv7 and ARM64 phones; emulator installation is intentionally disabled.
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: 'Build an installable test APK now, or a signed release APK later'
+        type: choice
+        options:
+          - debug
+          - release
+        default: debug
+        required: true
+  pull_request:
+    branches: [main, master]
+  push:
+    branches: [main, master, anio-redesign-phase-1]
+    tags: ['v*']
+
+# A unique group per run prevents GitHub from replacing queued runs.
+# Do not cancel active or pending builds; every commit gets its own result.
+concurrency:
+  group: anio-build-${{ github.ref }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # Needed for signed tag releases; build artifacts remain separately uploaded.
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/mustang720
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select and unpack source
+        id: source
+        working-directory: .
+        shell: bash
+        run: |
+          if [[ -f ANIO_source_update.zip ]]; then
+            ZIP=ANIO_source_update.zip
+            echo "artifact_suffix=anio" >> "$GITHUB_OUTPUT"
+            echo "source_kind=ANIO redesign source" >> "$GITHUB_OUTPUT"
+            SOURCE_KIND="ANIO redesign source"
+          elif [[ -f 'ANIO_source_update(2).zip' ]]; then
+            ZIP='ANIO_source_update(2).zip'
+            echo "artifact_suffix=anio" >> "$GITHUB_OUTPUT"
+            echo "source_kind=ANIO redesign source (uploaded duplicate filename)" >> "$GITHUB_OUTPUT"
+            SOURCE_KIND="ANIO redesign source (uploaded duplicate filename)"
+          elif [[ -f mustang720.zip ]]; then
+            ZIP=mustang720.zip
+            echo "artifact_suffix=legacy" >> "$GITHUB_OUTPUT"
+            echo "source_kind=legacy Mustang720 source (ANIO archive not yet committed)" >> "$GITHUB_OUTPUT"
+            SOURCE_KIND="legacy Mustang720 source (ANIO archive not yet committed)"
+          else
+            echo "::error::Neither ANIO source archive nor mustang720.zip exists at repository root."
+            exit 1
+          fi
+          echo "Selected source: $ZIP"
+          echo "source_zip=$ZIP" >> "$GITHUB_OUTPUT"
+          echo "Validating source archive before extraction..."
+          unzip -tq "$ZIP"
+          sha256sum "$ZIP" | tee source-archive.sha256
+          mkdir -p src
+          python3 .github/scripts/merge_anio_sources.py "$ZIP" .anio_overlay src/mustang720
+          python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/preflight_validate.py
+          test -f src/mustang720/pubspec.yaml
+          echo "Source selected: $ZIP" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source type: $SOURCE_KIND" >> "$GITHUB_STEP_SUMMARY"
+          echo "SHA-256:" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum "$ZIP" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Restore Flutter and Android build caches
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.pub-cache
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-anio-flutter-${{ hashFiles('ANIO_source_update.zip', 'ANIO_source_update(2).zip', 'mustang720.zip', '.anio_overlay/**', '.github/scripts/**') }}-gradle-v3
+          restore-keys: |
+            ${{ runner.os }}-anio-flutter-
+            ${{ runner.os }}-gradle-
+
+      - name: Generate Android platform folder
+        run: |
+          cp -r lib /tmp/lib_backup
+          cp pubspec.yaml /tmp/pubspec_backup.yaml
+          flutter create . --platforms=android --org com.anio --project-name app
+          rm -rf lib
+          cp -r /tmp/lib_backup lib
+          cp /tmp/pubspec_backup.yaml pubspec.yaml
+          rm -f test/widget_test.dart
+
+      - name: Add INTERNET permission
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.INTERNET" "$M" || sed -i 's#<application#<uses-permission android:name="android.permission.INTERNET"/>\n    <application#' "$M"
+
+      - name: Set ANIO version and preserve minimal install permissions
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          pubspec = Path("pubspec.yaml")
+          text = pubspec.read_text()
+          text, count = re.subn(r"(?m)^version:\s*[^\n]+$", "version: 0.2.1+3", text, count=1)
+          if count != 1:
+              raise SystemExit("Could not set ANIO version to 0.2.1+3")
+          pubspec.write_text(text)
+          gradle = Path("android/app/build.gradle.kts")
+          if not gradle.exists():
+              raise SystemExit("Expected Android Kotlin Gradle file is missing")
+          text = gradle.read_text()
+          # Set versionCode using line-based editing to avoid regex escaping issues.
+          lines = text.splitlines()
+          version_indexes = [
+              i for i, line in enumerate(lines)
+              if line.strip().startswith("versionCode")
+          ]
+          if version_indexes:
+              i = version_indexes[0]
+              indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+              lines[i] = indent + "versionCode = 3"
+          else:
+              config_indexes = [
+                  i for i, line in enumerate(lines)
+                  if line.strip() == "defaultConfig {"
+              ]
+              if not config_indexes:
+                  raise SystemExit("Could not locate defaultConfig block for versionCode")
+              i = config_indexes[0]
+              indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
+              lines.insert(i + 1, indent + "versionCode = 3")
+          text = "\n".join(lines) + "\n"
+          if not any(line.strip() == "versionCode = 3" for line in lines):
+              raise SystemExit("Could not force Android versionCode to 3")
+          if "versionName = flutter.versionName" in text:
+              text = text.replace("versionName = flutter.versionName", 'versionName = "0.2.1"', 1)
+          elif not re.search(r'versionName\s*=\s*"0.2.1"', text):
+              text, count = re.subn(r"(defaultConfig\s*\{)", r'\1\n        versionName = "0.2.1"', text, count=1)
+              if count != 1: raise SystemExit("Could not set Android versionName")
+          # Pin the supported Android API range instead of trusting a Flutter template default.
+          lines = text.splitlines()
+          for key, value in (("minSdk", 24), ("targetSdk", 36)):
+              indexes = [i for i, line in enumerate(lines) if line.strip().startswith(key + " =")]
+              if indexes:
+                  i = indexes[0]
+                  indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())]
+                  lines[i] = indent + f"{key} = {value}"
+              else:
+                  blocks = [i for i, line in enumerate(lines) if line.strip() == "defaultConfig {"]
+                  if not blocks:
+                      raise SystemExit(f"Could not locate defaultConfig for {key}")
+                  i = blocks[0]
+                  indent = lines[i][:len(lines[i]) - len(lines[i].lstrip())] + "    "
+                  lines.insert(i + 1, indent + f"{key} = {value}")
+          text = "\n".join(lines) + "\n"
+          gradle.write_text(text)
+          print("ANIO version: 0.2.1 (versionCode 3), minSdk 24, targetSdk 36")
+          PY
+          echo "ANIO version: 0.2.1 (versionCode 3)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate release tag against the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          python3 - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          text = Path("pubspec.yaml").read_text(encoding="utf-8")
+          match = re.search(r"(?m)^version:\s*(\d+\.\d+\.\d+)\+(\d+)\s*$", text)
+          if not match:
+              raise SystemExit("::error::pubspec.yaml must contain version: MAJOR.MINOR.PATCH+BUILD")
+          app_version = match.group(1)
+          tag = os.environ.get("GITHUB_REF_NAME", "")
+          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+              raise SystemExit(f"::error::Invalid release tag format: {tag}; expected vMAJOR.MINOR.PATCH")
+          if tag != f"v{app_version}":
+              raise SystemExit(f"::error::Tag {tag} does not match app version v{app_version}; update the ANIO version before tagging.")
+          print(f"Validated release tag: {tag}")
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"Validated release tag: {tag}\\n")
+          PY
+
+      - name: Set ANIO application identity
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Android app Gradle file not found")
+          s = p.read_text()
+          s, n_ns = re.subn(r'namespace\s*=\s*"[^"]+"', 'namespace = "com.anio.app"', s, count=1)
+          s, n_id = re.subn(r'applicationId\s*=\s*"[^"]+"', 'applicationId = "com.anio.app"', s, count=1)
+          if n_id == 0:
+              s, n_id = re.subn(r'applicationId\s+"[^"]+"', 'applicationId "com.anio.app"', s, count=1)
+          if n_id != 1:
+              raise SystemExit("Could not set Android applicationId to com.anio.app")
+          if n_ns == 0:
+              s, n_ns = re.subn(r'namespace\s+"[^"]+"', 'namespace "com.anio.app"', s, count=1)
+          p.write_text(s)
+          print("Android applicationId: com.anio.app")
+          PY
+          grep -q 'applicationId = "com.anio.app"' android/app/build.gradle.kts || grep -q 'applicationId "com.anio.app"' android/app/build.gradle
+          echo "Android package ID: com.anio.app (separate from legacy Mustang720 package)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set ANIO Android display name
+        run: |
+          M=android/app/src/main/AndroidManifest.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          s, count = re.subn(r'android:label="[^"]*"', 'android:label="ANIO"', s, count=1)
+          if count == 0:
+              s, count = re.subn(r'<application\b', '<application android:label="ANIO"', s, count=1)
+          if count != 1:
+              raise SystemExit("Could not set the Android app label to ANIO")
+          p.write_text(s)
+          if 'android:label="ANIO"' not in s:
+              raise SystemExit("ANIO display label verification failed")
+          PY
+          echo "Android launcher/app display name: ANIO" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Apply ANIO security hardening
+        run: |
+          test -f tool/apply_security_hardening.py
+          python3 tool/apply_security_hardening.py
+          echo "ANIO security hardening applied before dependency resolution and tests." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Resolve Flutter dependencies
+        run: |
+          echo "ANIO image and media repair revision: 2"
+          flutter pub get
+
+      - name: Configure Flutter engine and Maven repositories
+        working-directory: .
+        run: python3 .github/scripts/prepare_android_gradle_repositories.py src/mustang720
+
+      - name: Deep source, symbol, path, asset, XML and Android audit
+        working-directory: .
+        run: python3 .github/scripts/audit_anio_project.py src/mustang720
+
+      - name: Automatic Dart repair and static analysis
+        run: |
+          chmod +x tool/auto_repair.sh
+          bash tool/auto_repair.sh
+
+      - name: Run tests with diagnosis and safe-repair retry
+        run: |
+          if [[ -d test ]] && grep -Eq "^[[:space:]]*(flutter_test|test):" pubspec.yaml; then
+            mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+            set +e
+            flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-1.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then
+              echo "Flutter tests passed on the first attempt."
+              exit 0
+            fi
+
+            python3 tool/diagnose_flutter_failures.py "$RUNNER_TEMP/anio-diagnostics/flutter-test-1.log" --label "First Flutter test failure"
+            source_digest() {
+              python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          digest = hashlib.sha256()
+          for root_name in ("lib", "test"):
+              root = Path(root_name)
+              if root.exists():
+                  for path in sorted(root.rglob("*.dart")):
+                      digest.update(str(path).encode("utf-8"))
+                      digest.update(path.read_bytes())
+          print(digest.hexdigest())
+          PY
+            }
+            BEFORE_REPAIR="$(source_digest)"
+            echo "Tests failed; running safe Dart fixes, formatting, and static analysis."
+            bash tool/auto_repair.sh
+            AFTER_REPAIR="$(source_digest)"
+
+            if [[ "$BEFORE_REPAIR" == "$AFTER_REPAIR" ]]; then
+              echo "::error::No safe source correction was produced. Skipping a futile identical test retry; review the failure diagnosis above."
+              exit 1
+            fi
+
+            echo "Safe source changes detected; running the single permitted verification retry."
+            set +e
+            flutter test 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/flutter-test-2.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -ne 0 ]]; then
+              python3 tool/diagnose_flutter_failures.py "$RUNNER_TEMP/anio-diagnostics/flutter-test-2.log" --label "Final Flutter test failure"
+              echo "::error::Flutter tests still fail after safe repair. No semantic test expectations were rewritten automatically."
+              exit "$result"
+            fi
+            echo "Flutter tests passed after safe repair."
+          else
+            echo "::error::ANIO test suite or flutter_test dependency is missing."
+            exit 1
+          fi
+
+      - name: Verify Dart format
+        run: dart format --output=none --set-exit-if-changed lib
+
+      - name: Configure persistent ANIO release signing (GitHub Secrets)
+        id: signing
+        env:
+          ANIO_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANIO_UPLOAD_KEYSTORE_BASE64 }}
+          ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
+          ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
+          ANIO_KEY_PASSWORD: ${{ secrets.ANIO_KEY_PASSWORD }}
+          REQUESTED_BUILD_MODE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || github.event.inputs.build_mode || 'debug' }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, re
+          from pathlib import Path
+          names = ["ANIO_UPLOAD_KEYSTORE_BASE64", "ANIO_KEYSTORE_PASSWORD", "ANIO_KEY_ALIAS", "ANIO_KEY_PASSWORD"]
+          values = {name: os.environ.get(name, "") for name in names}
+          requested_mode = os.environ.get("REQUESTED_BUILD_MODE", "debug").strip().lower()
+          if requested_mode not in {"debug", "release"}:
+              raise SystemExit("Unsupported ANIO build mode; choose debug or release.")
+          if requested_mode == "debug":
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  output.write("ready=debug\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+                  summary.write("## Android test packaging\n- Status: DEBUG-signed internal test APK.\n- This artifact is for private device testing only; do not publish it.\n")
+              print("ANIO DEBUG test build explicitly selected. Release signing is not used.")
+              raise SystemExit(0)
+          configured = [bool(value) for value in values.values()]
+          if any(configured) and not all(configured):
+              raise SystemExit("ANIO signing secrets are only partially configured. Refusing an ambiguous signing setup; configure all four repository secrets together.")
+          if not any(configured):
+              raise SystemExit("ANIO RELEASE requested but signing secrets are missing. Choose debug for private testing or configure the persistent release key.")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write("ready=true\n")
+          android = Path("android")
+          if all(configured):
+              try:
+                  raw = base64.b64decode(values["ANIO_UPLOAD_KEYSTORE_BASE64"], validate=True)
+              except Exception as exc:
+                  raise SystemExit(f"ANIO keystore secret is not valid base64: {exc}")
+              if len(raw) < 1024:
+                  raise SystemExit("ANIO upload keystore is unexpectedly small.")
+              keystore_path = android / "app" / "anio-upload-key.jks"
+              keystore_path.write_bytes(raw)
+              # Validate store password and alias before enabling any release build.
+              # Capture keytool output to keep certificate details out of the Actions log.
+              import subprocess
+              validation = subprocess.run(
+                  [
+                      "keytool", "-list", "-keystore", str(keystore_path),
+                      "-storepass", values["ANIO_KEYSTORE_PASSWORD"],
+                      "-alias", values["ANIO_KEY_ALIAS"],
+                  ],
+                  text=True, capture_output=True,
+              )
+              if validation.returncode != 0 or "PrivateKeyEntry" not in validation.stdout:
+                  keystore_path.unlink(missing_ok=True)
+                  raise SystemExit(
+                      "ANIO signing keystore validation failed: verify the keystore, store password, and key alias. "
+                      "No APK was built."
+                  )
+              props = (
+                  "storeFile=app/anio-upload-key.jks\n"
+                  f"storePassword={values['ANIO_KEYSTORE_PASSWORD']}\n"
+                  f"keyAlias={values['ANIO_KEY_ALIAS']}\n"
+                  f"keyPassword={values['ANIO_KEY_PASSWORD']}\n"
+              )
+              (android / "key.properties").write_text(props)
+              print("Persistent ANIO upload signing key configured.")
+          else:
+              raise SystemExit("ANIO RELEASE BLOCKED: persistent release signing is mandatory. Configure all four ANIO signing repository secrets; debug-signed APKs are never produced.")
+          gradle = android / "app" / "build.gradle.kts"
+          text = gradle.read_text()
+          if all(configured) and "keystorePropertiesFile" not in text:
+              text = text.replace(
+                  "plugins {",
+                  "import java.util.Properties\n\nplugins {",
+                  1
+              )
+              marker = "}\n\nandroid {"
+              setup = """}
+
+          val keystorePropertiesFile = rootProject.file("key.properties")
+          val keystoreProperties = Properties()
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(keystorePropertiesFile.inputStream())
+          }
+
+          android {"""
+              if marker not in text:
+                  raise SystemExit("Could not locate generated Android Gradle android block.")
+              text = text.replace(marker, setup, 1)
+              pattern = r'buildTypes\s*\{\s*release\s*\{[\s\S]*?signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)[\s\S]*?\}\s*\}'
+              replacement = """    signingConfigs {
+                  if (keystorePropertiesFile.exists()) {
+                      create("anioRelease") {
+                          keyAlias = keystoreProperties["keyAlias"] as String
+                          keyPassword = keystoreProperties["keyPassword"] as String
+                          storeFile = rootProject.file(keystoreProperties["storeFile"] as String)
+                          storePassword = keystoreProperties["storePassword"] as String
+                      }
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      signingConfig = if (keystorePropertiesFile.exists()) {
+                          signingConfigs.getByName("anioRelease")
+                      } else {
+                          throw GradleException("ANIO RELEASE BLOCKED: persistent release signing is required; debug signing is forbidden.")
+                      }
+                  }
+              }"""
+              text, count = re.subn(pattern, replacement, text, count=1)
+              if count != 1:
+                  raise SystemExit("Could not locate generated release debug-signing block.")
+              gradle.write_text(text)
+          PY
+          if grep -qx 'ready=debug' "$GITHUB_OUTPUT"; then
+            echo "- APK signing: Android debug key (internal testing only; not for publication)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test -f android/key.properties
+          echo "- APK signing: persistent ANIO upload key (release)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and verify ANIO universal multi-ABI APK with signing helper
+        id: apk
+        if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
+        env:
+          ANIO_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANIO_UPLOAD_KEYSTORE_BASE64 }}
+          ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
+          ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
+          ANIO_KEY_PASSWORD: ${{ secrets.ANIO_KEY_PASSWORD }}
+          ANIO_BUILD_MODE: ${{ steps.signing.outputs.ready == 'true' && 'release' || 'debug' }}
+          REQUIRE_RELEASE_SIGNING: ${{ steps.signing.outputs.ready == 'true' && '1' || '0' }}
+          ANIO_SECURITY_HARDENING_APPLIED: '1'
+          ANIO_VERSION_NAME: '0.2.1'
+          ANIO_VERSION_CODE: '3'
+          ANIO_MIN_SDK: '24'
+          ANIO_TARGET_SDK: '36'
+        run: |
+          chmod +x tool/build_android_arm64.sh
+          bash tool/build_android_arm64.sh .
+          echo "APK_STATUS=success" >> "$GITHUB_ENV"
+          echo "- APK architectures: armeabi-v7a + arm64-v8a; x86_64 included when dependencies provide it" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Emulator installation stage: removed" >> "$GITHUB_STEP_SUMMARY"
+          echo "- APK validation: ZIP integrity, ABI, package/version, SDK, ZIP alignment, signature and persistent certificate (release)" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        if: success() && steps.apk.outcome == 'success'
+        with:
+          name: Anio.apk
+          path: |
+            src/mustang720/build/app/outputs/flutter-apk/Anio.apk
+            src/mustang720/Anio.apk.sha256
+          if-no-files-found: error
+
+      - name: Publish signed ANIO GitHub Release
+        if: success() && startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.ready == 'true' && steps.apk.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ANIO ${{ github.ref_name }}
+          files: |
+            src/mustang720/build/app/outputs/flutter-apk/Anio.apk
+            src/mustang720/Anio.apk.sha256
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+
+      - name: Package extracted Android source for audit
+        if: success()
+        working-directory: .
+        run: |
+          mkdir -p "$RUNNER_TEMP/anio-source-audit"
+          tar -czf "$RUNNER_TEMP/anio-source-audit/ANIO-Android-Source-Audit.tar.gz" \
+            --exclude='build' --exclude='.dart_tool' --exclude='.git' --exclude='key.properties' --exclude='*.jks' \
+            --exclude='ios' --exclude='web' --exclude='macos' --exclude='windows' --exclude='linux' \
+            -C src/mustang720 .
+
+      - name: Upload extracted Android source audit snapshot
+        if: success()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ANIO-Android-Source-Audit
+          path: ${{ runner.temp }}/anio-source-audit/ANIO-Android-Source-Audit.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish source verification details
+        if: always()
+        working-directory: .
+        run: |
+          {
+            echo "## Build provenance"
+            echo "- Source archive: ${{ steps.source.outputs.source_zip || 'not selected' }}"
+            echo "- Source type: ${{ steps.source.outputs.source_kind || 'unknown' }}"
+            if [[ -f source-archive.sha256 ]]; then
+              echo "- SHA-256: $(cut -d ' ' -f 1 source-archive.sha256)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # iPhone builds are paused until the user explicitly requests them.
+  ios-build:
+    if: false
+    name: Build iPhone app (unsigned validation)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Select and unpack ANIO source
+        shell: bash
+        run: |
+          if [[ -f ANIO_source_update.zip ]]; then
+            ZIP=ANIO_source_update.zip
+          elif [[ -f 'ANIO_source_update(2).zip' ]]; then
+            ZIP='ANIO_source_update(2).zip'
+          else
+            echo "::error::ANIO source archive not found."
+            exit 1
+          fi
+          mkdir -p src
+          unzip -oq "$ZIP" -d src
+          if [[ -d .anio_overlay ]]; then cp -R .anio_overlay/. src/mustang720/; fi
+          python3 src/mustang720/tool/apply_news_repairs.py
+          python3 src/mustang720/tool/preflight_validate.py
+          test -f src/mustang720/pubspec.yaml
+          echo "Selected source: $ZIP" >> "$GITHUB_STEP_SUMMARY"
+          shasum -a 256 "$ZIP" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Restore Flutter package cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.pub-cache
+          key: ${{ runner.os }}-anio-ios-flutter-${{ hashFiles('ANIO_source_update.zip', 'ANIO_source_update(2).zip') }}-v2
+          restore-keys: |
+            ${{ runner.os }}-anio-ios-flutter-
+
+      - name: Generate iOS platform project
+        working-directory: src/mustang720
+        run: |
+          cp -R lib /tmp/anio-ios-lib
+          cp pubspec.yaml /tmp/anio-ios-pubspec.yaml
+          flutter create . --platforms=ios --org com.anio --project-name app
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path("ios/Runner.xcodeproj/project.pbxproj")
+          s = p.read_text()
+          s, count = re.subn(r'TARGETED_DEVICE_FAMILY = [^;]+;', 'TARGETED_DEVICE_FAMILY = 1;', s)
+          if count == 0:
+              raise SystemExit("Could not restrict iOS target to iPhone device family")
+          p.write_text(s)
+          print(f"Restricted {count} Xcode build setting(s) to iPhone only")
+          PY
+          rm -rf lib
+          cp -R /tmp/anio-ios-lib lib
+          cp /tmp/anio-ios-pubspec.yaml pubspec.yaml
+          rm -f test/widget_test.dart
+
+      - name: Resolve Flutter dependencies
+        working-directory: src/mustang720
+        run: flutter pub get
+
+      - name: Automatic Dart repair and static analysis
+        working-directory: src/mustang720
+        run: |
+          chmod +x tool/auto_repair.sh
+          bash tool/auto_repair.sh
+
+      - name: Run available iOS tests
+        working-directory: src/mustang720
+        run: flutter test
+
+      - name: Build unsigned iOS app for device (three diagnostic attempts)
+        working-directory: src/mustang720
+        run: |
+          mkdir -p "$RUNNER_TEMP/anio-diagnostics"
+          IOS_OK=false
+          for attempt in 1 2 3; do
+            echo "=== iOS release build attempt $attempt of 3 ==="
+            set +e
+            flutter build ios --release --no-codesign 2>&1 | tee "$RUNNER_TEMP/anio-diagnostics/ios-build-$attempt.log"
+            result=${PIPESTATUS[0]}
+            set -e
+            if [[ "$result" -eq 0 ]]; then IOS_OK=true; break; fi
+            echo "iOS build failed on attempt $attempt (exit $result)."
+            if [[ "$attempt" -lt 3 ]]; then
+              echo "Running full safe source repair and analyzer before retry..."
+              bash tool/auto_repair.sh
+            fi
+          done
+          if [[ "$IOS_OK" != true ]]; then
+            echo "::error::Unsigned iOS release build failed after three diagnostic attempts."
+            exit 1
+          fi
+
+      - name: Package unsigned iOS app bundle
+        working-directory: src/mustang720
+        run: |
+          test -d build/ios/iphoneos/Runner.app
+          ditto -c -k --sequesterRsrc --keepParent build/ios/iphoneos/Runner.app ANIO-iOS-no-code-sign.app.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: anio-iphone-ios-unsigned-app
+          path: src/mustang720/ANIO-iOS-no-code-sign.app.zip
+          if-no-files-found: error
+
+
+
+##########################################################################################
+FILE: .anio_overlay/docs/RELEASE_SIGNING_SETUP.md
+##########################################################################################
+# ANIO Android release signing setup
+
+This guide configures the one permanent Android upload key used for every future ANIO update.
+
+## Important: create the key once
+
+- Generate one keystore and keep it for the lifetime of this Android application.
+- Never regenerate it for a routine release. Replacing it can prevent existing installations from accepting updates.
+- Keep two encrypted offline backups of the `anio-upload-key.jks` file.
+- Store both passwords in a password manager. Never commit the keystore or passwords to Git.
+- If ANIO is enrolled in Google Play App Signing, use the upload key registered with that Play Console app. Do not substitute a new key.
+
+## 1. Generate the permanent keystore
+
+Install a JDK (Java 17 or newer) on a trusted computer, or in Termux on Android install an OpenJDK package that provides `keytool`.
+
+Run once in a private folder:
+
+```sh
+keytool -genkeypair -v \
+  -keystore anio-upload-key.jks \
+  -alias anio-upload \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Use a strong store password and a strong key password. You may use the same strong password for both, but record both values separately. Keep the alias exactly `anio-upload`. Do not upload the keystore to GitHub as a normal repository file.
+
+## 2. Encode the keystore for GitHub Actions
+
+Linux / macOS / Termux:
+
+```sh
+base64 -w 0 anio-upload-key.jks
+```
+
+If your base64 command does not support `-w`:
+
+```sh
+base64 anio-upload-key.jks | tr -d '\\r\\n'
+```
+
+Copy the complete single-line output directly into the GitHub secret field. Do not paste it into ChatGPT, an issue, a commit, or a workflow log. The Base64 text is the private signing key in an encoded form, not a public value.
+
+## 3. Add exactly these four Actions secrets
+
+Open the repository's **Settings → Secrets and variables → Actions → New repository secret**:
+
+https://github.com/musrazavi68-code/Mustang7200/settings/secrets/actions
+
+Create these names exactly:
+
+| Secret name | Value |
+|---|---|
+| `ANIO_UPLOAD_KEYSTORE_BASE64` | The complete Base64 output from step 2 |
+| `ANIO_KEYSTORE_PASSWORD` | The keystore store password |
+| `ANIO_KEY_ALIAS` | `anio-upload` |
+| `ANIO_KEY_PASSWORD` | The private key password |
+
+Do not send any of these values in chat. Configure all four together. A partial configuration intentionally fails closed.
+
+## 4. Trigger and verify a release
+
+**This section is not needed for the current private testing phase.** The workflow defaults to a DEBUG-signed APK when `build_mode=debug` is selected. Do not create or register a keystore just to install and test the app. A debug APK is not for public distribution and may not update an app installed with a different signing certificate.
+
+Only when you decide to publish ANIO, after saving all four secrets, open:
+
+https://github.com/musrazavi68-code/Mustang7200/actions
+
+Run **Build ANIO Android APK** on branch `anio-redesign-phase-1` using **Run workflow**, choose `build_mode=release`, and start the workflow. For private testing, leave the mode as `debug` and do not configure signing secrets.
+
+The workflow now validates the keystore, store password, alias, and private-key entry before enabling release packaging. It then builds a release APK, checks ZIP alignment and the APK certificate against the permanent keystore, and verifies the ANIO package identity and required Android metadata.
+
+A successful test-only run is not an APK release. The release is complete only when the run uploads the artifact named **Anio.apk** and the signer-certificate verification passes.
+
+## 5. Updating the app later
+
+Always sign every future update with this same keystore and alias. Increment Android `versionCode` for each update. Never replace the key merely because a password or file was misplaced; restore the encrypted backup and recover the saved passwords first.
+
+## Current repository state
+
+The workflow defaults to a DEBUG-signed internal-test APK and does not read or require release secrets in debug mode. Release mode requires all four secrets, validates the keystore, and refuses to fall back to debug signing. Do not configure release signing until publication is intended. Repository Actions secrets are not readable through the source-code API, so their presence must be confirmed by a workflow run; do not infer configuration from a successful analysis/test job.
+
+
+
+##########################################################################################
+FILE: .anio_overlay/docs/ANDROID_INSTALL_COMPATIBILITY.md
+##########################################################################################
+# Android installation compatibility — ANIO
+
+## Verified comparison baseline
+
+The earlier Android artifact from workflow run 44563371319 (2026-11-19) was downloaded and inspected directly from its APK. It used:
+
+- Package ID: `com.mustang720.mustang720`
+- Display label: `mustang720`
+- Version name/code: `0.1.0` / `1`
+- Minimum SDK: 24
+- Target SDK: 36
+- Requested install permissions: Internet only, plus the AndroidX-generated signature-scoped dynamic receiver permission.
+- ABIs: `arm64-v8a`, `armeabi-v7a`, `x86_64`
+
+The ANIO APK from run 48589049228 was also inspected directly. It had the same minimum/target SDK and the same permission profile, but its package ID is `com.anio.app` and its label is `ANIO`.
+
+## Why Android treats the new APK differently
+
+The package IDs differ, so Android regards ANIO as a separate application rather than an in-place update of the old Mustang720 installation. The APK signing certificates also differ:
+
+- Earlier APK certificate SHA-256: `b9685771ad31ea1b64519ae0a15fe9c207391bddaa41262682b90975fe024f59`
+- Earlier ANIO APK certificate SHA-256: `b486a03a9a66817130b642c040cd4f39ae6d552faa997ee4b417e770e99eac72`
+
+Both APKs use an Android debug certificate. The previous ephemeral debug private key is not recoverable from the APK, so it cannot be reused to sign an update. An update over the old app would require both the same application ID and the original signing key. Neither condition is met by the ANIO rebrand build. Do not uninstall the old app unless the user has decided that its local data can be discarded.
+
+## Improvements carried into the next ANIO build
+
+- Keep the minimal legacy permission profile: Internet only; fail CI if any additional requested permission appears (other than AndroidX's signature-scoped generated permission).
+- Keep `minSdk 24` and `targetSdk 36`.
+- Keep ARM64, ARMv7, and x86_64 native libraries.
+- Increment ANIO to version `0.2.0`, versionCode `2`.
+- Keep package ID `com.anio.app` and display label `ANIO` stable for future ANIO updates.
+- Verify package, version, SDK levels, permission allowlist, APK signature, ZIP alignment, and ABI presence before publishing the artifact.
+
+## Important release-signing requirement
+
+The current CI APK is debug-signed for test installation. For durable in-place updates of ANIO 0.2.0 and later, configure one persistent release keystore and keep its password/alias in protected GitHub Actions secrets. Every future release must be signed with that same private key. Rotating the signing key or switching between debug keys will block Android updates even if the package ID is unchanged.
+
+The user's browser/file-manager permission to install apps from unknown sources is an Android device setting, not an APK runtime permission. The app cannot silently grant or bypass that device-level permission.
+
+
+
+##########################################################################################
+FILE: .anio_overlay/docs/ANIO_DESIGN_REQUIREMENTS.md
+##########################################################################################
+# ANIO — Design and platform requirements (addition, 2026-12-10)
+
+This document supplements the existing ANIO requirements. It does not replace existing features or authorize merging the draft PR.
+
+## Platforms and responsive layouts
+- Keep Flutter as the application implementation framework.
+- Add native iOS delivery to the target matrix alongside Android and Web; include iPadOS support.
+- Plan and validate responsive layouts across phone, large-phone, landscape, tablet, desktop/web, and foldable form factors, including compact/expanded foldable states and iPad split/multitasking widths.
+- Do not claim an iOS build is available until Apple signing, provisioning, and a successful iOS build on a macOS runner are configured and verified. Android/Web success does not prove iOS success.
+- Use adaptive navigation, safe areas, orientation-aware constraints, and breakpoint-based layouts rather than fixed pixel positioning.
+
+## Figma design workflow
+- Use Figma in addition to Flutter: establish page flows, low/high-fidelity screens, reusable components, design tokens, variants, and responsive frames before translating the approved design into Flutter.
+- Maintain design-to-code parity for typography, spacing, colors, radii, shadows, card treatments, and interaction states.
+- Keep the Figma source/design handoff distinct from the Flutter source. Do not claim a Figma file or prototype has been created until an actual Figma workspace/file is connected and the artifact exists.
+
+## Uploaded hand sketch — visual direction
+Treat the newly supplied hand sketch (2026-12-10) as the primary visual reference for the next UI design pass. Preserve its four-screen composition and visual intent:
+1. Welcome/entry screen: deep navy background; prominent media/play panel near the top; friendly interactive robot/assistant in the middle; concise helper copy and two small round shortcut controls near the bottom.
+2. Daily dashboard: a compact weather and daily-information panel with city/condition, multi-day forecast icons, quick status/action icons, and a clean vertical arrangement of information cards.
+3. Visual discovery/cards screen: top utility row with search, refresh, and filter controls; a dense, evenly spaced grid of large rounded image cards.
+4. News screen: top utility row and category/filter chips; image-led, asymmetrical/masonry-style news cards with varied card sizes and clear text overlays.
+- Use the sketch's dark navy surfaces, luminous blue accents, rounded translucent/glass-like cards, soft depth, and expressive image color as inspiration; refine for legibility, accessibility, and production-quality consistency.
+- Keep Persian RTL as the default content direction while supporting localized text expansion and platform-native behavior.
+
+## Design validation
+- Produce Figma frames for representative narrow phone, large phone, foldable compact/expanded, iPad portrait/landscape, and web/desktop widths.
+- Validate text scaling, safe areas, touch targets, keyboard/scroll behavior, image aspect ratios, loading/empty/error states, and navigation on each layout class.
+- Preserve all previously requested ANIO capabilities and existing working source features while applying the new visual system.
+
+## News category frames (addition, 2026-12-10)
+- Draw a thin 1.25 px category-specific outline around every article card; keep it consistent in the main news list and assistant search results.
+- Sports: phosphor/lime green; technology: turquoise; culture and arts: purple; politics: black with a subtle contrast halo; social: yellow; employment: white.
+- Additional categories: economy amber, health coral, science indigo, entertainment pink, environment leaf green, international slate blue, and general news luminous blue.
+- Resolve category from the source/feed category first. If it is missing or generic, score title and body keywords; ties or low-confidence classifications fall back to general news rather than forcing a wrong category.
+- Use the same resolver anywhere a category frame is rendered, including list cards and assistant search previews; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
+- Add unit tests for category precedence, Persian/Arabic character normalization, keyword fallback, and unknown-category behavior.
+
+
+## Figma design handoff (2026-12-10)
+- Editable Figma file: https://www.figma.com/design/Tu2xGa286wm6Cv4ssQ8XuT
+- Created frames: welcome, daily dashboard, discovery/cards, news, foldable compact (360 px), foldable expanded (720 px), tablet landscape (1024 px), and desktop (1440 px).
+- Phone frames use 390 × 844 px. Responsive samples use 360 × 800, 720 × 900, 1024 × 768, and 1440 × 900 px.
+- Text layers use Noto Sans Arabic for Persian RTL content. Frame and text-layer inventory was read back from Figma; all eight frames and their editable text nodes were verified.
+- Repeated category-chip and news-card local components were created in the file.
+- Current media areas are editable color placeholders, not final licensed photography. The Figma file is a design prototype, not proof that Flutter screens have been fully ported or that Web/iOS builds exist.
+
