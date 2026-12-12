@@ -450,8 +450,8 @@ jobs:
         with:
           name: Anio.apk
           path: |
-            build/app/outputs/flutter-apk/Anio.apk
-            Anio.apk.sha256
+            src/mustang720/build/app/outputs/flutter-apk/Anio.apk
+            src/mustang720/Anio.apk.sha256
           if-no-files-found: error
 
       - name: Package extracted Android source for audit
