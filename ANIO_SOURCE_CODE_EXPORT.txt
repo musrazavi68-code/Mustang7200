@@ -5561,3 +5561,623 @@ class _InstagramPageState extends State<InstagramPage> {
   );
 }
 
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/telegram/telegram_service.dart
+==========================================================================================
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:html/parser.dart' as html;
+import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
+
+class TelegramMessage {
+  final String channel;
+  final String id;
+  final String text;
+  final String? image;
+  final DateTime time;
+
+  const TelegramMessage({
+    required this.channel,
+    required this.id,
+    required this.text,
+    required this.time,
+    this.image,
+  });
+
+  Map<String, Object?> toJson() => {
+        'channel': channel,
+        'id': id,
+        'text': text,
+        'image': image,
+        'time': time.toIso8601String(),
+      };
+
+  factory TelegramMessage.fromJson(Map<String, dynamic> json) {
+    return TelegramMessage(
+      channel: json['channel'] as String? ?? '',
+      id: json['id'] as String? ?? '',
+      text: json['text'] as String? ?? '',
+      image: json['image'] as String?,
+      time: DateTime.tryParse(json['time'] as String? ?? '') ?? DateTime.now(),
+    );
+  }
+}
+
+class TelegramService extends ChangeNotifier {
+  TelegramService({http.Client? client}) : _client = client ?? http.Client();
+
+  static const _channelsKey = 'anio.telegram.channels.v1';
+  static const _messagesKey = 'anio.telegram.messages.v1';
+  final http.Client _client;
+  List<String> channels = [];
+  List<TelegramMessage> messages = [];
+  bool refreshing = false;
+  bool _loaded = false;
+
+  Future<void> load() => _loadCache();
+
+  Future<void> _loadCache() async {
+    if (_loaded) return;
+    // Mark loaded only after storage succeeds, so a transient storage error
+    // does not permanently disable future cache-loading attempts.
+    final prefs = await SharedPreferences.getInstance();
+    channels = prefs.getStringList(_channelsKey) ?? [];
+    final raw = prefs.getString(_messagesKey);
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          messages = [
+            for (final item in decoded)
+              if (item is Map)
+                TelegramMessage.fromJson(Map<String, dynamic>.from(item)),
+          ];
+        }
+      } catch (_) {
+        messages = [];
+      }
+    }
+    _loaded = true;
+  }
+
+  String? _normalizeChannel(String raw) {
+    var value = raw.trim();
+    if (value.startsWith('https://t.me/')) {
+      value = value.substring('https://t.me/'.length);
+    } else if (value.startsWith('http://t.me/')) {
+      value = value.substring('http://t.me/'.length);
+    } else if (value.startsWith('t.me/')) {
+      value = value.substring('t.me/'.length);
+    }
+    value = value.replaceFirst(RegExp(r'^@'), '').split('/').first.trim();
+    if (!RegExp(r'^[A-Za-z0-9_]{5,64}$').hasMatch(value)) return null;
+    return value;
+  }
+
+  Future<void> addChannel(String raw) async {
+    await _loadCache();
+    final channel = _normalizeChannel(raw);
+    if (channel == null) return;
+    if (!channels.contains(channel)) channels = [...channels, channel];
+    await _save();
+    notifyListeners();
+    await refresh();
+  }
+
+  Future<void> removeChannel(String channel) async {
+    await _loadCache();
+    channels = channels.where((item) => item != channel).toList();
+    messages = messages.where((item) => item.channel != channel).toList();
+    await _save();
+    notifyListeners();
+  }
+
+  Future<void> refresh() async {
+    await _loadCache();
+    if (refreshing || channels.isEmpty) return;
+    refreshing = true;
+    notifyListeners();
+    try {
+      final collected = <TelegramMessage>[];
+      for (final channel in channels) {
+        try {
+          final uri = Uri.https('t.me', '/s/$channel');
+          final response = await _client.get(uri, headers: const {
+            'User-Agent': 'Mozilla/5.0 (compatible; ANIO/1.0)',
+            'Accept': 'text/html,application/xhtml+xml',
+          }).timeout(const Duration(seconds: 15));
+          if (response.statusCode != 200) continue;
+          final document = html.parse(utf8.decode(response.bodyBytes));
+          for (final node in document.querySelectorAll('.tgme_widget_message_wrap')) {
+            final text = node.querySelector('.tgme_widget_message_text')?.text.trim() ?? '';
+            final dateNode = node.querySelector('time');
+            final time = DateTime.tryParse(dateNode?.attributes['datetime'] ?? '') ??
+                DateTime.now();
+            final href = node.querySelector('a.tgme_widget_message_date')?.attributes['href'];
+            final postId = node.querySelector('.tgme_widget_message')?.attributes['data-post'];
+            final imageNode = node.querySelector('.tgme_widget_message_photo_wrap, .tgme_widget_message_video_thumb');
+            final style = imageNode?.attributes['style'] ?? '';
+            final imageMatch = RegExp(r'''url\(['"]?(.*?)['"]?\)''').firstMatch(style);
+            final image = imageMatch?.group(1);
+            if (text.isEmpty && image == null) continue;
+
+            // Telegram normally exposes a permalink; data-post is a stable
+            // fallback. Never collapse multiple posts onto the channel URL.
+            final parsedHref = Uri.tryParse(href ?? '');
+            final safeHref = parsedHref != null &&
+                    parsedHref.scheme == 'https' &&
+                    parsedHref.host == 't.me' &&
+                    parsedHref.pathSegments.length >= 2
+                ? parsedHref.toString()
+                : null;
+            final stablePostId = postId != null &&
+                    RegExp('^' + RegExp.escape(channel) + r'/\d+$').hasMatch(postId)
+                ? 'https://t.me/$postId'
+                : null;
+            final messageId = safeHref ?? stablePostId;
+            if (messageId == null) {
+              // A message without a stable identity cannot be safely merged
+              // with the offline cache; skip it rather than overwrite others.
+              continue;
+            }
+            collected.add(TelegramMessage(
+              channel: channel,
+              id: messageId,
+              text: text,
+              image: image,
+              time: time,
+            ));
+          }
+        } catch (_) {
+          // Keep cached messages when a public channel is temporarily unavailable.
+        }
+      }
+      final merged = <String, TelegramMessage>{};
+      for (final item in [...messages, ...collected]) {
+        merged[item.id] = item;
+      }
+      messages = merged.values.toList()
+        ..sort((a, b) => b.time.compareTo(a.time));
+      if (messages.length > 300) messages = messages.take(300).toList();
+      await _save();
+    } finally {
+      // Always release the refresh state and repaint, even if persistence fails.
+      refreshing = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_channelsKey, channels);
+    await prefs.setString(
+      _messagesKey,
+      jsonEncode(messages.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  @override
+  void dispose() {
+    _client.close();
+    super.dispose();
+  }
+}
+
+final telegramService = TelegramService();
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/main.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'core/theme.dart';
+import 'core/responsive.dart';
+import 'features/connect/proxy_service.dart';
+import 'features/home/anio_dashboard.dart';
+import 'features/extra/extra_hub.dart';
+import 'features/news/news_service.dart';
+import 'features/news/news_page.dart';
+import 'features/games/game_center_page.dart';
+import 'features/ai/ai_summary_page.dart';
+import 'features/telegram/telegram_service.dart';
+
+Future<void> _initializeService(
+  String name,
+  Future<void> Function() initialize,
+) async {
+  try {
+    await initialize();
+  } catch (error, stackTrace) {
+    // A failed optional cache/service must not prevent the dashboard from opening.
+    debugPrint('ANIO startup: ' + name + ' initialization failed: ' + error.toString());
+    debugPrintStack(stackTrace: stackTrace);
+  }
+}
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await _initializeService('theme', themeController.load);
+  await _initializeService('news', newsService.load);
+  await _initializeService('telegram', telegramService.load);
+  await _initializeService('proxy', proxyService.load);
+  runApp(const AnioApp());
+}
+
+class AnioApp extends StatelessWidget {
+  const AnioApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: themeController,
+        builder: (context, _) => MaterialApp(
+          title: 'ANIO — All News in One',
+          debugShowCheckedModeBanner: false,
+          locale: const Locale('fa', 'IR'),
+          supportedLocales: const [Locale('fa', 'IR'), Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          theme: themeController.themeData,
+          home: const AnioHomeShell(),
+        ),
+      );
+}
+
+class AnioHomeShell extends StatefulWidget {
+  const AnioHomeShell({super.key});
+
+  @override
+  State<AnioHomeShell> createState() => _AnioHomeShellState();
+}
+
+class _AnioHomeShellState extends State<AnioHomeShell> {
+  int _destination = 0;
+
+  Widget get _page => switch (_destination) {
+        1 => const NewsPage(),
+        2 => const AiSummaryPage(),
+        3 => const GameCenterPage(),
+        4 => const ExtraHubPage(),
+        _ => const AnioDashboardPage(),
+      };
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final layout = AnioBreakpoints.fromWidth(constraints.maxWidth);
+          if (layout == AnioLayoutClass.desktop || layout == AnioLayoutClass.tablet) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  Expanded(child: _page),
+                  NavigationRail(
+                    selectedIndex: _destination,
+                    onDestinationSelected: (value) => setState(() => _destination = value),
+                    labelType: NavigationRailLabelType.all,
+                    backgroundColor: const Color(0xFF10233D),
+                    selectedIconTheme: const IconThemeData(color: Color(0xFF8ED8FF)),
+                    unselectedIconTheme: const IconThemeData(color: Colors.white70),
+                    selectedLabelTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                    unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
+                    destinations: const [
+                      NavigationRailDestination(icon: Icon(Icons.home_rounded), label: Text('خانه')),
+                      NavigationRailDestination(icon: Icon(Icons.newspaper_rounded), label: Text('اخبار')),
+                      NavigationRailDestination(icon: Icon(Icons.summarize_rounded), label: Text('خلاصه')),
+                      NavigationRailDestination(icon: Icon(Icons.sports_esports_rounded), label: Text('سرگرمی')),
+                      NavigationRailDestination(icon: Icon(Icons.widgets_rounded), label: Text('امکانات')),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          }
+          return Stack(
+            children: [
+              _page,
+              if (_destination == 0)
+                Positioned(
+                  right: 14,
+                  bottom: 18,
+                  child: SafeArea(
+                    child: FloatingActionButton.extended(
+                      heroTag: 'anio-all-features',
+                      icon: const Icon(Icons.widgets_rounded),
+                      label: const Text('امکانات'),
+                      onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ExtraHubPage())),
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      );
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/pubspec.yaml
+==========================================================================================
+name: anio
+description: ANIO - All News in One. Persian news, smart summaries, Telegram and games.
+publish_to: "none"
+version: 0.1.0+1
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  http: ^1.2.2
+  xml: ^6.5.0
+  html: ^0.15.4
+  path_provider: ^2.1.4
+  url_launcher: ^6.3.0
+  shared_preferences: ^2.3.2
+  cached_network_image: ^3.4.1
+  share_plus: ^10.0.0
+  audioplayers: ^6.1.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/article_media_utils_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/news/article_media_utils.dart';
+
+void main() {
+  group('article media URL safety', () {
+    test('creates HTTPS publisher favicon fallback', () {
+      expect(
+        publisherFaviconUrl('https://news.example.com/story/1'),
+        'https://www.google.com/s2/favicons?domain=news.example.com&sz=128',
+      );
+    });
+
+    test('rejects malformed, insecure and credential-bearing publishers', () {
+      expect(publisherFaviconUrl('http://news.example.com/story'), isNull);
+      expect(publisherFaviconUrl('not a url'), isNull);
+      expect(publisherFaviconUrl('https://user:pass@news.example.com'), isNull);
+    });
+
+    test('resolves relative HTTPS media URLs', () {
+      expect(
+        resolveArticleMediaUrl('/images/story.jpg', 'https://news.example.com/story/1'),
+        'https://news.example.com/images/story.jpg',
+      );
+    });
+
+    test('rejects empty, HTTP, malformed and credential-bearing media URLs', () {
+      expect(resolveArticleMediaUrl(null, 'https://news.example.com'), isNull);
+      expect(resolveArticleMediaUrl('http://cdn.example.com/a.jpg', 'https://news.example.com'), isNull);
+      expect(resolveArticleMediaUrl('https://u:p@cdn.example.com/a.jpg', 'https://news.example.com'), isNull);
+      expect(resolveArticleMediaUrl('::::', 'https://news.example.com'), isNull);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/feed_manager_logic_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/extra/feed_manager_logic.dart';
+
+void main() {
+  group('parseFeedImportText', () {
+    test('parses valid rows and defaults an omitted category', () {
+      final rows = parseFeedImportText(
+        'خبرگزاری الف | https://a.example/rss | فناوری\nخبرگزاری ب | https://b.example/feed',
+        const [],
+      );
+      expect(rows, hasLength(2));
+      expect(rows.every((row) => row.isValid), isTrue);
+      expect(rows.first.category, 'فناوری');
+      expect(rows.last.category, 'عمومی');
+    });
+
+    test('rejects insecure, malformed and credential-bearing URLs', () {
+      final rows = parseFeedImportText(
+        'ناامن | http://bad.example/rss\nبدون میزبان | https:///rss\nورود | https://u:p@example.com/rss',
+        const [],
+      );
+      expect(rows, hasLength(3));
+      expect(rows.every((row) => !row.isValid), isTrue);
+    });
+
+    test('rejects duplicates against existing sources and within a batch', () {
+      final rows = parseFeedImportText(
+        'موجود | https://same.example/rss\nجدید | https://new.example/rss\nتکراری | https://new.example/rss',
+        const ['https://same.example/rss'],
+      );
+      expect(rows[0].error, 'نشانی تکراری است');
+      expect(rows[1].isValid, isTrue);
+      expect(rows[2].error, 'نشانی تکراری است');
+    });
+
+    test('ignores blank lines and comments but reports malformed data rows', () {
+      final rows = parseFeedImportText(
+        '\n# feeds\nاین ردیف جداکننده ندارد\nنام | https://valid.example/rss | خبر',
+        const [],
+      );
+      expect(rows, hasLength(2));
+      expect(rows.first.lineNumber, 3);
+      expect(rows.first.isValid, isFalse);
+      expect(rows.last.lineNumber, 4);
+      expect(rows.last.isValid, isTrue);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/feed_url_validator_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/extra/feed_url_validator.dart';
+
+void main() {
+  group('parseFeedUri', () {
+    test('accepts HTTPS feed URLs only', () {
+      expect(parseFeedUri('https://example.com/feed.xml')?.host, 'example.com');
+      expect(parseFeedUri('http://example.com/rss'), isNull);
+    });
+
+    test('rejects unsupported schemes and missing hosts', () {
+      expect(parseFeedUri('javascript://example.com/feed'), isNull);
+      expect(parseFeedUri('file:///tmp/feed.xml'), isNull);
+      expect(parseFeedUri('https:///feed.xml'), isNull);
+      expect(parseFeedUri('not a url'), isNull);
+    });
+
+    test('rejects embedded credentials in feed URLs', () {
+      expect(parseFeedUri('https://user:password@example.com/feed'), isNull);
+    });
+
+    test('trims surrounding whitespace', () {
+      expect(parseFeedUri('  https://example.com/rss  ')?.toString(),
+          'https://example.com/rss');
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/ludo_rules_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/extra/ludo_rules.dart';
+
+void main() {
+  group('Ludo no-move turn rule', () {
+    test('a six grants the same player another roll', () {
+      expect(nextLudoTurnAfterNoMove(0, 6), 0);
+      expect(nextLudoTurnAfterNoMove(1, 6), 1);
+    });
+
+    test('a non-six passes the turn to the opponent', () {
+      expect(nextLudoTurnAfterNoMove(0, 1), 1);
+      expect(nextLudoTurnAfterNoMove(1, 5), 0);
+    });
+  });
+
+  group('Ludo legal movement', () {
+    test('only a six releases a pawn from home', () {
+      expect(legalLudoPawnIndices([-1, -1, -1, -1], 5), isEmpty);
+      expect(legalLudoPawnIndices([-1, -1, -1, -1], 6), [0, 1, 2, 3]);
+    });
+
+    test('requires exact finish and rejects overshooting', () {
+      expect(legalLudoPawnIndices([54, 55, 56, 57], 1), [0, 1, 2]);
+      expect(legalLudoPawnIndices([54, 55, 56, 57], 2), [0, 1]);
+      expect(legalLudoPawnIndices([56, 57, -1, 0], 2), [3]);
+    });
+
+    test('maps a legal move to the shared track', () {
+      expect(ludoLandingSquare(progress: 4, roll: 3, startOffset: 0), 7);
+      expect(ludoLandingSquare(progress: 51, roll: 1, startOffset: 0), isNull);
+      expect(ludoLandingSquare(progress: 56, roll: 2, startOffset: 0), isNull);
+    });
+
+    test('captures an opponent only on a non-safe shared square', () {
+      expect(ludoCaptureTargets(
+        opponentProgress: [5, 8, -1, 57],
+        landingSquare: 31,
+        opponentStartOffset: 26,
+        safeSquares: {0, 8, 13, 21, 26, 34, 39, 47},
+      ), [0]);
+      expect(ludoCaptureTargets(
+        opponentProgress: [5],
+        landingSquare: 31,
+        opponentStartOffset: 26,
+        safeSquares: {31},
+      ), isEmpty);
+    });
+
+    test('invalid dice values have no legal moves', () {
+      expect(legalLudoPawnIndices([0, 3, -1, 56], 0), isEmpty);
+      expect(legalLudoPawnIndices([0, 3, -1, 56], 7), isEmpty);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/news_category_style_test.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/news/news_category_style.dart';
+
+void main() {
+  group('ANIO news category frames', () {
+    test('explicit feed categories take precedence', () {
+      expect(NewsCategoryStyle.forArticle(
+        category: 'ورزشی', title: 'خبر فناوری', content: '', feedId: 'general',
+      ).key, 'sports');
+      expect(NewsCategoryStyle.forArticle(
+        category: 'فناوری', title: 'مسابقه فوتبال', content: '', feedId: 'sports',
+      ).key, 'technology');
+    });
+
+    test('Arabic yeh and kaf variants normalize to the same category', () {
+      expect(NewsCategoryStyle.forArticle(
+        category: 'ورزشي', title: '', content: '', feedId: '',
+      ).key, 'sports');
+      expect(NewsCategoryStyle.forArticle(
+        category: 'فناوري', title: '', content: '', feedId: '',
+      ).key, 'technology');
+    });
+
+    test('content fallback distinguishes main requested categories', () {
+      final cases = <String, Map<String, String>>{
+        'sports': {'title': 'پیروزی تیم ملی در مسابقه فوتبال', 'body': 'گل و لیگ'},
+        'technology': {'title': 'معرفی تراشه و گوشی هوشمند', 'body': 'فناوری و نرم افزار'},
+        'culture': {'title': 'اکران فیلم تازه در سینما', 'body': 'بازیگر و کارگردان'},
+        'politics': {'title': 'تصمیم تازه دولت و مجلس', 'body': 'وزیر و انتخابات'},
+        'social': {'title': 'حادثه شهری و خدمات شهروندی', 'body': 'جامعه و شهرداری'},
+        'jobs': {'title': 'آگهی استخدام و فرصت شغلی', 'body': 'کاریابی و حقوق'},
+      };
+      for (final entry in cases.entries) {
+        final style = NewsCategoryStyle.forArticle(
+          category: 'عمومی',
+          title: entry.value['title']!,
+          content: entry.value['body']!,
+          feedId: 'generic',
+        );
+        expect(style.key, entry.key);
+      }
+    });
+
+    test('unclassified stories use a readable general-news frame', () {
+      final style = NewsCategoryStyle.forArticle(
+        category: 'عمومی', title: 'اطلاعیه کوتاه', content: 'متن خبر',
+        feedId: 'feed-x',
+      );
+      expect(style.key, 'general');
+      expect(style.color, isA<Color>());
+    });
+  });
+}
+
