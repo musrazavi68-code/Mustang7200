@@ -6181,3 +6181,1271 @@ void main() {
   });
 }
 
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/portal_source_mapping_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/extra/portal_source_mapping.dart';
+
+void main() {
+  group('ANIO discovery portal source mapping', () {
+    test('maps art and culture sources by category or provider id', () {
+      expect(matchesAnioPortal(kind: 'art', category: 'فرهنگ و هنر', sourceId: 'custom-1'), isTrue);
+      expect(matchesAnioPortal(kind: 'art', category: 'عمومی', sourceId: 'roozrang'), isTrue);
+      expect(matchesAnioPortal(kind: 'art', category: 'عمومی', sourceId: 'unrelated'), isFalse);
+    });
+
+    test('maps employment sources', () {
+      expect(matchesAnioPortal(kind: 'jobs', category: 'استخدام', sourceId: 'custom'), isTrue);
+      expect(matchesAnioPortal(kind: 'jobs', category: 'عمومی', sourceId: 'iranestekhdam'), isTrue);
+      expect(matchesAnioPortal(kind: 'jobs', category: 'عمومی', sourceId: 'unknown'), isFalse);
+    });
+
+    test('maps technology, education and video sources', () {
+      expect(matchesAnioPortal(kind: 'video', category: 'فناوری', sourceId: 'custom'), isTrue);
+      expect(matchesAnioPortal(kind: 'video', category: 'عمومی', sourceId: 'zoomit'), isTrue);
+      expect(matchesAnioPortal(kind: 'video', category: 'عمومی', sourceId: 'unknown'), isFalse);
+    });
+
+    test('unknown portal kinds never match', () {
+      expect(matchesAnioPortal(kind: 'other', category: 'فناوری', sourceId: 'zoomit'), isFalse);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/responsive_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import 'package:anio/core/responsive.dart';
+
+void main() {
+  group('AnioBreakpoints', () {
+    test('classifies compact phones', () {
+      expect(AnioBreakpoints.fromWidth(320), AnioLayoutClass.compact);
+      expect(AnioBreakpoints.fromWidth(379.9), AnioLayoutClass.compact);
+    });
+
+    test('classifies standard and large phones', () {
+      expect(AnioBreakpoints.fromWidth(380), AnioLayoutClass.expandedPhone);
+      expect(AnioBreakpoints.fromWidth(599), AnioLayoutClass.expandedPhone);
+    });
+
+    test('classifies tablets including iPad split widths', () {
+      expect(AnioBreakpoints.fromWidth(600), AnioLayoutClass.tablet);
+      expect(AnioBreakpoints.fromWidth(1023), AnioLayoutClass.tablet);
+    });
+
+    test('classifies desktop and wide foldable expanded layouts', () {
+      expect(AnioBreakpoints.fromWidth(1024), AnioLayoutClass.desktop);
+      expect(AnioBreakpoints.fromWidth(1400), AnioLayoutClass.desktop);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/sports_and_news_test.dart
+==========================================================================================
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import '../lib/core/util.dart';
+import '../lib/features/sports/sports_data_service.dart';
+
+http.Response jsonResponse(Object body) => http.Response.bytes(
+  utf8.encode(jsonEncode(body)),
+  200,
+  headers: const {'content-type': 'application/json; charset=utf-8'},
+);
+
+void main() {
+  test('Persian HTML extraction keeps paragraphs and removes scripts', () {
+    final text = stripHtml('<p>سلام <b>ایران</b></p><p>خبر دوم</p><script>alert(1)</script>');
+    expect(text, contains('سلام ایران'));
+    expect(text, contains('خبر دوم'));
+    expect(text, isNot(contains('alert')));
+  });
+
+  test('Varzesh3 league and standings use current season link from league tabs', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/v2.0/football/leagues') {
+        return jsonResponse([{'id': 6, 'name': 'لیگ برتر ایران'}]);
+      }
+      if (request.url.path == '/v2.0/football/leagues/6') {
+        return jsonResponse({
+          'id': 6,
+          'name': 'لیگ برتر ایران',
+          'persianLastModified': '۱۴۰۵/۰۹/۲۰',
+          'tabs': [
+            {'_links': [{'href': '/v2.0/football/leagues/6/seasons/903038/standing'}]}
+          ],
+        });
+      }
+      if (request.url.path == '/v2.0/football/leagues/6/seasons/903038/standing') {
+        return jsonResponse({
+          'teams': [
+            {
+              'id': 6, 'name': 'پرسپولیس', 'rank': 1, 'played': 10,
+              'wins': 7, 'draws': 2, 'losses': 1, 'goalFor': 20,
+              'goalAgainst': 8, 'goalDifference': 12, 'points': 23,
+              'countryCode': 'IR',
+              'recentMatches': [
+                {'resultType': 1}, {'resultType': 3}, {'resultType': 2}
+              ],
+            }
+          ],
+        });
+      }
+      return http.Response('not found', 404);
+    });
+    final service = SportsDataService(client: client);
+    final leagues = await service.loadLeagues('football');
+    expect(leagues.single.id, 6);
+    final table = await service.loadStandings('football', leagues.single);
+    expect(table.groups.single.rows.single.name, 'پرسپولیس');
+    expect(table.groups.single.rows.single.points, 23);
+    expect(table.groups.single.rows.single.teamId, 6);
+    expect(table.groups.single.rows.single.form, 'WDL');
+    expect(table.updatedAt, '۱۴۰۵/۰۹/۲۰');
+    service.dispose();
+  });
+
+  test('volleyball and basketball standings fields are parsed only when supplied', () {
+    final volleyball = SportsStandingRow.fromJson({
+      'rank': 2, 'name': 'تیم والیبال', 'played': 8, 'wins': 6, 'losses': 2,
+      'setsWon': 20, 'setsLost': 9, 'points': 18,
+    }, 1);
+    expect(volleyball.setsWon, 20);
+    expect(volleyball.setsLost, 9);
+    expect(volleyball.drawn, isNull);
+
+    final basketball = SportsStandingRow.fromJson({
+      'rank': 3, 'name': 'تیم بسکتبال', 'played': 9, 'wins': 5, 'losses': 4,
+      'pointsScored': 710, 'pointsConceded': 680, 'points': 14,
+    }, 1);
+    expect(basketball.totalPointsScored, 710);
+    expect(basketball.totalPointsConceded, 680);
+    expect(basketball.goalDifference, isNull);
+  });
+
+  test('most-read stories and video cards retain source URLs and view labels', () async {
+    final client = MockClient((request) async {
+      if (request.url.path == '/v1.0/news/archive/most-visited') {
+        return jsonResponse({'items': [
+          {'id': 77, 'title': 'خبر پربازدید', 'link': 'https://www.varzesh3.com/news/77', 'viewCountHumanReadable': '۱۲ هزار'},
+        ]});
+      }
+      if (request.url.path == '/v1.0/videos') {
+        return jsonResponse({'items': [
+          {'id': 88, 'title': 'ویدئوی مسابقه', 'viewCountHumanReadable': '۵ هزار'},
+        ]});
+      }
+      if (request.url.path == '/v1.0/news/77') {
+        return jsonResponse({'id': 77, 'body': '<p>متن کامل خبر فارسی</p>'});
+      }
+      return http.Response('not found', 404);
+    });
+    final service = SportsDataService(client: client);
+    final news = await service.loadMostReadNews();
+    final videos = await service.loadVideos();
+    final fullText = await service.loadArticleText(77);
+    expect(fullText, contains('متن کامل خبر فارسی'));
+    expect(news.single.views, '۱۲ هزار');
+    expect(news.single.url, 'https://www.varzesh3.com/news/77');
+    expect(videos.single.type, 'video');
+    expect(videos.single.url, 'https://video.varzesh3.com/video/88');
+    service.dispose();
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/telegram_service_test.dart
+==========================================================================================
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:anio/features/telegram/telegram_service.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('failed channel requests retain cache and release refresh state', () async {
+    SharedPreferences.setMockInitialValues({
+      'anio.telegram.channels.v1': ['sample_channel'],
+      'anio.telegram.messages.v1': jsonEncode([
+        {
+          'channel': 'sample_channel',
+          'id': 'https://t.me/sample_channel/1',
+          'text': 'cached message',
+          'image': null,
+          'time': '2026-12-01T12:00:00.000',
+        }
+      ]),
+    });
+
+    final service = TelegramService(
+      client: MockClient((_) async => throw Exception('offline')),
+    );
+    await service.load();
+    await service.refresh();
+
+    expect(service.refreshing, isFalse);
+    expect(service.messages, hasLength(1));
+    expect(service.messages.single.text, 'cached message');
+    service.dispose();
+  });
+
+  test('Telegram posts without date links retain distinct data-post identities', () async {
+    SharedPreferences.setMockInitialValues({
+      'anio.telegram.channels.v1': ['sample_channel'],
+    });
+    const htmlBody = '''
+      <div class="tgme_widget_message_wrap">
+        <div class="tgme_widget_message" data-post="sample_channel/101">
+          <div class="tgme_widget_message_text">first post</div>
+          <time datetime="2026-12-09T10:00:00+00:00"></time>
+        </div>
+      </div>
+      <div class="tgme_widget_message_wrap">
+        <div class="tgme_widget_message" data-post="sample_channel/102">
+          <div class="tgme_widget_message_text">second post</div>
+          <time datetime="2026-12-09T11:00:00+00:00"></time>
+        </div>
+      </div>
+    ''';
+    final service = TelegramService(
+      client: MockClient((_) async => http.Response(htmlBody, 200)),
+    );
+
+    await service.load();
+    await service.refresh();
+
+    expect(service.messages, hasLength(2));
+    expect(
+      service.messages.map((message) => message.id).toSet(),
+      containsAll({
+        'https://t.me/sample_channel/101',
+        'https://t.me/sample_channel/102',
+      }),
+    );
+    service.dispose();
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/test/weather_payload_validator_test.dart
+==========================================================================================
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/features/extra/weather_payload_validator.dart';
+
+Map<String, dynamic> validPayload() => {
+      'current': <String, dynamic>{
+        'temperature_2m': 18,
+        'apparent_temperature': 17,
+        'relative_humidity_2m': 55,
+        'wind_speed_10m': 8,
+        'precipitation': 0,
+      },
+      'hourly': <String, dynamic>{
+        'time': ['2026-12-10T10:00', '2026-12-10T11:00'],
+        'temperature_2m': [18, 19],
+        'precipitation_probability': [0, 10],
+      },
+      'daily': <String, dynamic>{
+        'time': ['2026-12-10', '2026-12-11'],
+        'temperature_2m_min': [9, 10],
+        'temperature_2m_max': [20, 21],
+        'precipitation_probability_max': [5, 20],
+      },
+    };
+
+void main() {
+  group('isValidOpenMeteoPayload', () {
+    test('accepts a complete forecast with matching array lengths', () {
+      expect(isValidOpenMeteoPayload(validPayload()), isTrue);
+    });
+
+    test('rejects missing sections and non-numeric current values', () {
+      expect(isValidOpenMeteoPayload(null), isFalse);
+      expect(isValidOpenMeteoPayload({'current': {}, 'hourly': {}, 'daily': {}}), isFalse);
+      final payload = validPayload();
+      (payload['current'] as Map)['temperature_2m'] = 'warm';
+      expect(isValidOpenMeteoPayload(payload), isFalse);
+    });
+
+    test('rejects mismatched hourly and daily arrays', () {
+      final payload = validPayload();
+      (payload['hourly'] as Map)['temperature_2m'] = [18];
+      expect(isValidOpenMeteoPayload(payload), isFalse);
+
+      final daily = validPayload();
+      (daily['daily'] as Map)['temperature_2m_max'] = [20];
+      expect(isValidOpenMeteoPayload(daily), isFalse);
+    });
+
+    test('rejects malformed timestamps and non-numeric forecast values', () {
+      final payload = validPayload();
+      (payload['hourly'] as Map)['time'] = ['bad'];
+      expect(isValidOpenMeteoPayload(payload), isFalse);
+
+      final invalidHourlyDate = validPayload();
+      (invalidHourlyDate['hourly'] as Map)['time'] = ['not-a-real-date'];
+      expect(isValidOpenMeteoPayload(invalidHourlyDate), isFalse);
+
+      final invalidDailyDate = validPayload();
+      (invalidDailyDate['daily'] as Map)['time'] = ['2026-99-99'];
+      expect(isValidOpenMeteoPayload(invalidDailyDate), isFalse);
+
+      final daily = validPayload();
+      (daily['daily'] as Map)['temperature_2m_min'] = ['cold', 10];
+      expect(isValidOpenMeteoPayload(daily), isFalse);
+    });
+  });
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/apply_news_repairs.py
+==========================================================================================
+#!/usr/bin/env python3
+from pathlib import Path
+
+root = Path(__file__).resolve().parents[1]
+lib = root / "lib" / "features" / "news"
+models = lib / "news_models.dart"
+service = lib / "news_service.dart"
+news_page = lib / "news_page.dart"
+article_page = lib / "article_page.dart"
+
+def replace_once(path, old, new, label):
+    data = path.read_text()
+    if new in data:
+        return
+    if old not in data:
+        raise SystemExit(f"ANIO repair: expected source pattern missing: {label}")
+    path.write_text(data.replace(old, new, 1))
+
+# Persist optional direct media URLs without breaking existing saved article records.
+replace_once(models,
+    "  final String? image;\n  final DateTime published;",
+    "  final String? image;\n  final String? mediaUrl;\n  final DateTime published;",
+    "article media model")
+replace_once(models,
+    "    this.image,\n    this.read = false,",
+    "    this.image,\n    this.mediaUrl,\n    this.read = false,",
+    "article media constructor")
+replace_once(models,
+    "        'i': image,\n        'p':",
+    "        'i': image,\n        'm': mediaUrl,\n        'p':",
+    "article media serialization")
+replace_once(models,
+    "        image: j['i'],\n        published:",
+    "        image: j['i'],\n        mediaUrl: j['m'],\n        published:",
+    "article media deserialization")
+
+# Track feed failures visibly; merge newly configured defaults into existing installs.
+data = service.read_text()
+if "package:html/parser.dart" not in data:
+    data = data.replace("import 'package:xml/xml.dart';",
+                        "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
+data = data.replace("  bool refreshing = false;\n  DateTime? lastUpdate;",
+                    "  bool refreshing = false;\n  DateTime? lastUpdate;\n  final Map<String, String> feedErrors = {};\n  final Set<String> successfulFeeds = {};", 1)
+data = data.replace(
+    "      feeds = [for (final f in (d['feeds'] as List? ?? [])) Feed.fromJson(Map<String, dynamic>.from(f))];",
+    "      final savedFeeds = [for (final f in (d['feeds'] as List? ?? [])) Feed.fromJson(Map<String, dynamic>.from(f))];\n      final savedIds = savedFeeds.map((f) => f.id).toSet();\n      feeds = [...savedFeeds, ...kDefaultFeeds.where((f) => !savedIds.contains(f.id))];",
+    1)
+data = data.replace(
+    "  int get last24 => articles.where((a) => DateTime.now().difference(a.published).inHours < 24).length;",
+    "  int get last24 => articles.where((a) { final age = DateTime.now().difference(a.published); return !age.isNegative && age.inHours < 24; }).length;",
+    1)
+data = data.replace(
+    "    feeds.removeWhere((e) => e.id == f.id);\n    articles.removeWhere",
+    "    feeds.removeWhere((e) => e.id == f.id);\n    feedErrors.remove(f.id);\n    successfulFeeds.remove(f.id);\n    articles.removeWhere",
+    1)
+
+if "String? _image(XmlElement item, String content, String base)" not in data:
+    start = data.index("  String? _image(XmlElement item, String content) {")
+    end = data.index("\n  Future<List<Article>> _fetchFeed(Feed f) async {", start)
+    helpers = r"""
+      String? _resolveUrl(String? raw, String base) {
+        if (raw == null) return null;
+        final value = raw.trim().replaceAll('&amp;', '&');
+        if (value.isEmpty || value.startsWith('data:')) return null;
+        final parsed = Uri.tryParse(value);
+        if (parsed == null) return null;
+        final resolved = parsed.hasScheme ? parsed : Uri.tryParse(base)?.resolveUri(parsed);
+        if (resolved == null || !{'http', 'https'}.contains(resolved.scheme)) return null;
+        return resolved.toString();
+      }
+    
+      String? _image(XmlElement item, String content, String base) {
+        for (final node in item.descendants.whereType<XmlElement>()) {
+          final local = node.name.local.toLowerCase();
+          final type = (node.getAttribute('type') ?? '').toLowerCase();
+          final medium = (node.getAttribute('medium') ?? '').toLowerCase();
+          final raw = node.getAttribute('url') ?? node.getAttribute('href');
+          if (raw != null && !type.startsWith('video/') && medium != 'video' && (local == 'thumbnail' || local == 'content' ||
+              (local == 'enclosure' && (type.startsWith('image/') || type.isEmpty)))) {
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+          final parent = node.parent;
+          if (local == 'url' && parent is XmlElement && parent.name.local == 'image') {
+            final resolved = _resolveUrl(node.innerText, base);
+            if (resolved != null) return resolved;
+          }
+        }
+        try {
+          final fragment = html_parser.parseFragment(content);
+          for (final img in fragment.querySelectorAll('img')) {
+            final raw = img.attributes['src'] ??
+                img.attributes['data-src'] ??
+                img.attributes['data-original'] ??
+                img.attributes['data-lazy-src'] ??
+                img.attributes['srcset']?.split(',').first.trim().split(RegExp(r'\s+')).first;
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+        } catch (_) {}
+        return null;
+      }
+    
+      String? _mediaUrl(XmlElement item, String content, String base) {
+        for (final node in item.descendants.whereType<XmlElement>()) {
+          final type = (node.getAttribute('type') ?? '').toLowerCase();
+          final medium = (node.getAttribute('medium') ?? '').toLowerCase();
+          final raw = node.getAttribute('url') ?? node.getAttribute('href');
+          if (raw != null && (type.startsWith('video/') || medium == 'video')) {
+            return _resolveUrl(raw, base);
+          }
+        }
+        try {
+          final fragment = html_parser.parseFragment(content);
+          for (final node in fragment.querySelectorAll('iframe, video, source')) {
+            final raw = node.attributes['src'] ?? node.attributes['data-src'];
+            final resolved = _resolveUrl(raw, base);
+            if (resolved != null) return resolved;
+          }
+        } catch (_) {}
+        return null;
+      }
+    """
+    data = data[:start] + helpers + data[end:]
+data = data.replace("      if (r.statusCode != 200) return [];",
+                    "      if (r.statusCode != 200) { feedErrors[f.id] = 'HTTP ${r.statusCode}'; successfulFeeds.remove(f.id); return []; }", 1)
+data = data.replace("          image: _image(it, content),\n          published:",
+                    "          image: _image(it, content, link),\n          mediaUrl: _mediaUrl(it, content, link),\n          published:")
+data = data.replace("      return out;\n    } catch (_) {\n      return [];",
+                    "      if (out.isEmpty) { feedErrors[f.id] = 'فید پاسخ داد اما مطلب قابل‌خواندن نداشت'; successfulFeeds.remove(f.id); }\n      else { feedErrors.remove(f.id); successfulFeeds.add(f.id); }\n      return out;\n    } catch (e) {\n      feedErrors[f.id] = e.toString().replaceFirst('Exception: ', '');\n      successfulFeeds.remove(f.id);\n      return [];",
+                    1)
+service.write_text(data)
+
+# Shared image component: original image -> publisher favicon -> local placeholder.
+image_widget = r"""import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/material.dart';
+import 'article_media_utils.dart';
+
+class ArticleImage extends StatelessWidget {
+  final String? imageUrl;
+  final String articleUrl;
+  final BoxFit fit;
+  const ArticleImage({super.key, required this.imageUrl, required this.articleUrl, this.fit = BoxFit.cover});
+
+  String? get _favicon => publisherFaviconUrl(articleUrl);
+
+  Widget _fallback(BuildContext context) => Container(
+    color: const Color(0xFF24415F),
+    alignment: Alignment.center,
+    child: const Icon(Icons.article_rounded, size: 38, color: Color(0xFF8AB5D9)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    Widget fallback() {
+      final icon = _favicon;
+      if (icon == null) return _fallback(context);
+      return CachedNetworkImage(
+        imageUrl: icon, fit: BoxFit.contain,
+        placeholder: (_, __) => _fallback(context),
+        errorWidget: (_, __, ___) => _fallback(context),
+      );
+    }
+    final url = imageUrl?.trim() ?? '';
+    if (url.isEmpty) return fallback();
+    return CachedNetworkImage(
+      imageUrl: url, fit: fit,
+      placeholder: (_, __) => _fallback(context),
+      errorWidget: (_, __, ___) => fallback(),
+    );
+  }
+}
+"""
+(lib / "article_image.dart").write_text(image_widget)
+
+# Replace image rendering in news cards and article view.
+news = news_page.read_text()
+if "import 'article_image.dart';" not in news:
+    news = news.replace("import 'article_page.dart';", "import 'article_page.dart';\nimport 'article_image.dart';", 1)
+news = news.replace("import 'package:cached_network_image/cached_network_image.dart';\n", "", 1)
+old = """            a.image != null
+                ? CachedNetworkImage(imageUrl: a.image!, fit: BoxFit.cover, placeholder: (c, u) => _placeholder(), errorWidget: (c, u, e) => _placeholder())
+                : _placeholder(),"""
+new = "            ArticleImage(imageUrl: a.image, articleUrl: a.link),"
+if old in news: news = news.replace(old, new, 1)
+old = """          child: a.image != null
+              ? CachedNetworkImage(imageUrl: a.image!, fit: BoxFit.cover, errorWidget: (c, u, e) => _placeholder())
+              : _placeholder(),"""
+new = "          child: ArticleImage(imageUrl: a.image, articleUrl: a.link),"
+if old in news: news = news.replace(old, new, 1)
+start = news.find("  Widget _placeholder() => Container(")
+if start >= 0:
+    end = news.find("\n\n  Widget _tile", start)
+    if end >= 0: news = news[:start] + news[end+2:]
+news_page.write_text(news)
+
+article = article_page.read_text()
+if "import 'article_image.dart';" not in article:
+    article = article.replace("import 'news_models.dart';", "import 'news_models.dart';\nimport 'article_image.dart';", 1)
+article = article.replace("import 'package:cached_network_image/cached_network_image.dart';\n", "", 1)
+article = article.replace(
+    "RegExp(r'''<img[^>]+src=[\"']([^\"']+)[\"']''', caseSensitive: false)",
+    "RegExp(r'''<img[^>]+(?:src|data-src|data-original|data-lazy-src)=[\"']([^\"']+)[\"']''', caseSensitive: false)")
+article = article.replace(
+    "        .map((m) => m.group(1)!)\n        .toSet()",
+    "        .map((m) => m.group(1)!)\n        .map((raw) { final uri = Uri.tryParse(raw); return uri == null ? '' : (uri.hasScheme ? uri : Uri.parse(a.link).resolveUri(uri)).toString(); })\n        .where((url) => url.startsWith('http://') || url.startsWith('https://'))\n        .toSet()", 1)
+article = article.replace(
+    "child: CachedNetworkImage(imageUrl: u, errorWidget: (c, x, e) => const SizedBox()),",
+    "child: ArticleImage(imageUrl: u, articleUrl: a.link, fit: BoxFit.contain),", 1)
+needle = """          const SizedBox(height: 20),
+          FilledButton.tonal(
+            onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
+            child: const Text('ورود به سایت'),
+          ),"""
+replacement = """          if (a.mediaUrl != null) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
+              icon: const Icon(Icons.play_circle_fill_rounded),
+              label: const Text('تماشای ویدئو در سایت مرجع'),
+            ),
+          ],
+          const SizedBox(height: 20),
+          FilledButton.tonal(
+            onPressed: () => launchUrl(Uri.parse(a.link), mode: LaunchMode.externalApplication),
+            child: const Text('ورود به سایت ناشر'),
+          ),"""
+if needle in article: article = article.replace(needle, replacement, 1)
+article_page.write_text(article)
+
+print("ANIO image/news/media repairs applied")
+
+
+# Persian HTML extraction and local interest ranking.
+# These patches are idempotent and fail fast when the upstream source layout changes.
+def patch_file(path, marker, old, new, label):
+    data = path.read_text()
+    if marker in data:
+        return
+    if old not in data:
+        raise SystemExit(f"ANIO repair: expected source pattern missing: {label}")
+    path.write_text(data.replace(old, new, 1))
+
+util = root / "lib" / "core" / "util.dart"
+u = util.read_text()
+if "package:html/dom.dart" not in u:
+    u = "import 'package:html/dom.dart' as dom;\nimport 'package:html/parser.dart' as html_parser;\n" + u
+start = u.find("String stripHtml(String s) {")
+end = u.find("\nfinal _months", start)
+if start < 0 or end < 0:
+    raise SystemExit("ANIO repair: stripHtml boundaries not found")
+if "dom.Node node" not in u[start:end]:
+    clean = r"""String stripHtml(String s) {
+  final fragment = html_parser.parseFragment(s);
+  String readNode(dom.Node node) {
+    if (node is dom.Text) return node.text;
+    if (node is dom.Element) {
+      final tag = (node.localName ?? '').toLowerCase();
+      if (const {'script', 'style', 'noscript', 'svg', 'iframe', 'template'}.contains(tag)) return '';
+      if (tag == 'br' || tag == 'hr') return '\n';
+      final inner = node.nodes.map(readNode).join();
+      if (const {'p', 'div', 'li', 'h1', 'h2', 'h3', 'h4', 'article', 'section', 'blockquote'}.contains(tag)) {
+        return '\n' + inner + '\n';
+      }
+      return inner;
+    }
+    return node.nodes.map(readNode).join();
+  }
+  final raw = fragment.nodes.map(readNode).join();
+  return raw
+      .replaceAll('\u00a0', ' ')
+      .replaceAll(RegExp(r'[ \t]+'), ' ')
+      .replaceAll(RegExp(r' *\n *'), '\n')
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+}
+"""
+    u = u[:start] + clean + u[end:]
+    util.write_text(u)
+
+# Persist category interaction counts locally; personalization starts after three explicit opens.
+data = service.read_text()
+if "Map<String, int> categoryOpens" not in data:
+    data = data.replace(
+        "  bool hideRead = false;\n",
+        "  bool hideRead = false;\n  Map<String, int> categoryOpens = {};\n  String? manualPreferredCategory;\n", 1)
+if "manualPreferredCategory = d['preferredCategory']" not in data:
+    data = data.replace(
+        "      hideRead = d['hide'] ?? false;\n",
+        "      hideRead = d['hide'] ?? false;\n      categoryOpens = Map<String, int>.from(d['categoryOpens'] as Map? ?? {});\n      manualPreferredCategory = d['preferredCategory'] as String?;\n", 1)
+if "'categoryOpens': categoryOpens" not in data:
+    data = data.replace(
+        "        'hide': hideRead,\n",
+        "        'hide': hideRead,\n        'categoryOpens': categoryOpens,\n        'preferredCategory': manualPreferredCategory,\n", 1)
+if "List<Article> get personalizedTrending" not in data:
+    anchor = "  List<String> get categories => feeds.map((f) => f.category).toSet().toList();\n"
+    if anchor not in data:
+        raise SystemExit("ANIO repair: news category getter not found")
+    methods = r"""
+  int get totalCategoryOpens => categoryOpens.values.fold(0, (sum, value) => sum + value);
+
+  String? get preferredCategory {
+    if (manualPreferredCategory != null) return manualPreferredCategory;
+    if (totalCategoryOpens < 3 || categoryOpens.isEmpty) return null;
+    return categoryOpens.entries.reduce((a, b) => a.value >= b.value ? a : b).key;
+  }
+
+  List<Article> get personalizedTrending {
+    final result = List<Article>.of(articles);
+    final preferred = preferredCategory;
+    result.sort((a, b) {
+      if (preferred != null && a.category != b.category) {
+        if (a.category == preferred) return -1;
+        if (b.category == preferred) return 1;
+      }
+      return b.published.compareTo(a.published);
+    });
+    return result;
+  }
+
+  Future<void> recordInterest(Article article) async {
+    article.read = true;
+    await recordCategoryInterest(article.category);
+  }
+
+  Future<void> recordCategoryInterest(String value) async {
+    final category = value.trim();
+    if (category.isEmpty) return;
+    categoryOpens[category] = (categoryOpens[category] ?? 0) + 1;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> setPreferredCategory(String category) async {
+    manualPreferredCategory = category;
+    notifyListeners();
+    await save();
+  }
+
+  Future<void> clearInterests() async {
+    categoryOpens.clear();
+    manualPreferredCategory = null;
+    notifyListeners();
+    await save();
+  }
+"""
+    data = data.replace(anchor, anchor + methods, 1)
+    service.write_text(data)
+
+article = article_page.read_text()
+old_open = "    WidgetsBinding.instance.addPostFrameCallback((_) => newsService.markRead(widget.article));"
+new_open = """    WidgetsBinding.instance.addPostFrameCallback((_) {
+      newsService.recordInterest(widget.article);
+    });"""
+if old_open in article:
+    article = article.replace(old_open, new_open, 1)
+elif "newsService.recordInterest(widget.article)" not in article:
+    raise SystemExit("ANIO repair: article open callback pattern not found")
+article_page.write_text(article)
+
+# Fetch the full Persian Varzesh3 story when its public article endpoint is available.
+article = article_page.read_text()
+if "import '../sports/sports_data_service.dart';" not in article:
+    article = article.replace(
+        "import 'news_service.dart';",
+        "import 'news_service.dart';\nimport '../sports/sports_data_service.dart';",
+        1,
+    )
+if "final SportsDataService _sports" not in article:
+    article = article.replace(
+        "class _ArticlePageState extends State<ArticlePage> {",
+        """class _ArticlePageState extends State<ArticlePage> {
+  final SportsDataService _sports = SportsDataService();
+  String? _varzesh3Body;
+  bool _loadingVarzesh3Body = false;
+  String? _varzesh3Error;""",
+        1,
+    )
+    if "_loadVarzesh3Body();" not in article:
+        interest_idx = article.find("newsService.recordInterest(widget.article);")
+        if interest_idx < 0:
+            raise SystemExit("ANIO repair: article interest callback not found")
+        callback_end = article.find("});", interest_idx)
+        if callback_end < 0:
+            raise SystemExit("ANIO repair: article interest callback end not found")
+        article = article[:callback_end + 3] + "\n    _loadVarzesh3Body();" + article[callback_end + 3:]
+    remote_method = r'''
+  Future<void> _loadVarzesh3Body() async {
+    final article = widget.article;
+    if (article.feedId != 'varzesh3') return;
+    final match = RegExp(r'/news/(\d+)').firstMatch(article.link);
+    if (match == null) return;
+    setState(() => _loadingVarzesh3Body = true);
+    try {
+      final body = await _sports.loadArticleText(int.parse(match.group(1)!));
+      if (mounted && body != null && body.trim().isNotEmpty) {
+        setState(() => _varzesh3Body = body);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _varzesh3Error = error.toString());
+    } finally {
+      if (mounted) setState(() => _loadingVarzesh3Body = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sports.dispose();
+    super.dispose();
+  }
+
+'''
+    build_idx = article.find("Widget build(BuildContext context)")
+    if build_idx < 0:
+        raise SystemExit("ANIO repair: article build method marker not found")
+    override_idx = article.rfind("@override", 0, build_idx)
+    if override_idx < 0:
+        override_idx = build_idx
+    article = article[:override_idx] + remote_method + article[override_idx:]
+    article = article.replace(
+        ".allMatches(a.content)",
+        ".allMatches(_varzesh3Body ?? a.content)",
+        1,
+    )
+    article = article.replace(
+        "final body = stripHtml(a.content);",
+        "final body = stripHtml(_varzesh3Body ?? a.content);",
+        1,
+    )
+    article = article.replace(
+        "          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
+        "          if (_loadingVarzesh3Body) const LinearProgressIndicator(),\n          if (_varzesh3Error != null && _varzesh3Body == null) const Text('دریافت متن کامل از ورزش سه ممکن نشد؛ متن RSS نمایش داده می‌شود.', style: TextStyle(fontSize: 11, color: Colors.orangeAccent)),\n          if (body.isNotEmpty) Text(body, style: const TextStyle(fontSize: 15, height: 1.9)),",
+        1,
+    )
+article_page.write_text(article)
+
+# Enable deterministic Flutter unit tests on every build.
+pubspec = root / "pubspec.yaml"
+pubspec_text = pubspec.read_text()
+if "flutter_test:" not in pubspec_text:
+    if "dev_dependencies:" in pubspec_text:
+        raise SystemExit("ANIO repair: dev_dependencies exists but flutter_test is missing; update it explicitly")
+    pubspec.write_text(pubspec_text.rstrip() + "\n\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n")
+
+# Fail the build if any expected repair was silently skipped.
+checks = {
+    "article media model": "mediaUrl" in models.read_text() and "'m': mediaUrl" in models.read_text(),
+    "RSS media extraction": "_mediaUrl(XmlElement item, String content, String base)" in service.read_text() and "mediaUrl: _mediaUrl(it, content, link)" in service.read_text(),
+    "feed diagnostics": "feedErrors" in service.read_text() and "successfulFeeds" in service.read_text(),
+    "Persian DOM extraction": "dom.Node node" in util.read_text(),
+    "shared article image": "ArticleImage(" in news_page.read_text() and "ArticleImage(" in article_page.read_text(),
+    "source-site media action": "تماشای ویدئو در سایت مرجع" in article_page.read_text(),
+    "full Varzesh3 article": "loadArticleText" in article_page.read_text() and "SportsDataService" in article_page.read_text(),
+    "local personalization": "personalizedTrending" in service.read_text() and "recordCategoryInterest" in service.read_text(),
+    "Flutter test dependency": "flutter_test:" in pubspec.read_text(),
+    "news category taxonomy": "class NewsCategoryStyle" in (lib / "news_category_style.dart").read_text(),
+}
+missing = [name for name, passed in checks.items() if not passed]
+if missing:
+    raise SystemExit("ANIO repair verification failed: " + ", ".join(missing))
+
+print("ANIO news, media, Persian extraction and personalization repairs verified")
+
+# Category-aware one-pixel frames for the main news list.
+category_import = "import 'news_category_style.dart';"
+if category_import not in news:
+    anchor = "import 'article_image.dart';"
+    if anchor in news:
+        news = news.replace(anchor, anchor + "\n" + category_import, 1)
+    else:
+        first_import = news.find("import ")
+        if first_import < 0:
+            raise SystemExit("ANIO repair: news page import section not found")
+        line_end = news.find("\n", first_import)
+        news = news[:line_end + 1] + category_import + "\n" + news[line_end + 1:]
+
+def _statement_end(source, start):
+    paren = bracket = brace = 0
+    quote = None
+    triple = False
+    escaped = False
+    i = start
+    while i < len(source):
+        ch = source[i]
+        if quote is not None:
+            if escaped:
+                escaped = False
+            elif ch == "\\":
+                escaped = True
+            elif triple and source.startswith(quote * 3, i):
+                quote = None
+                triple = False
+                i += 2
+            elif not triple and ch == quote:
+                quote = None
+        else:
+            if ch in ("'", '"'):
+                quote = ch
+                triple = source.startswith(ch * 3, i)
+                if triple:
+                    i += 2
+            elif ch == '(':
+                paren += 1
+            elif ch == ')':
+                paren -= 1
+            elif ch == '[':
+                bracket += 1
+            elif ch == ']':
+                bracket -= 1
+            elif ch == '{':
+                brace += 1
+            elif ch == '}':
+                brace -= 1
+            elif ch == ';' and paren == 0 and bracket == 0 and brace == 0:
+                return i
+        i += 1
+    return -1
+
+def _wrap_news_tile(source):
+    if "NewsCategoryFrame(" in source:
+        return source
+    import re
+    match = re.search(r"Widget\s+_tile\s*\(([^)]*)\)\s*(=>|\{)", source)
+    if not match:
+        raise SystemExit("ANIO repair: expected news card builder Widget _tile(...) not found")
+    signature = match.group(1)
+    parameter = re.search(r"(?:required\s+)?(?:[A-Za-z_]\w*(?:<[^>]+>)?\??)\s+([A-Za-z_]\w*)", signature)
+    if not parameter:
+        raise SystemExit("ANIO repair: could not identify article parameter in _tile")
+    article_var = parameter.group(1)
+    if match.group(2) == "=>":
+        expression_start = match.end()
+        while expression_start < len(source) and source[expression_start].isspace():
+            expression_start += 1
+        expression_end = _statement_end(source, expression_start)
+        if expression_end < 0:
+            raise SystemExit("ANIO repair: could not locate end of _tile expression")
+        expression = source[expression_start:expression_end].strip()
+        wrapped = (
+            "NewsCategoryFrame(category: " + article_var + ".category.toString(), "
+            "title: " + article_var + ".title.toString(), "
+            "content: " + article_var + ".content.toString(), "
+            "feedId: " + article_var + ".feedId.toString(), "
+            "child: (" + expression + "))"
+        )
+        return source[:expression_start] + wrapped + source[expression_end:]
+    body_start = match.end()
+    return_match = re.search(r"\breturn\s+", source[body_start:])
+    if not return_match:
+        raise SystemExit("ANIO repair: _tile block has no return statement")
+    expression_start = body_start + return_match.end()
+    expression_end = _statement_end(source, expression_start)
+    if expression_end < 0:
+        raise SystemExit("ANIO repair: could not locate _tile return expression end")
+    expression = source[expression_start:expression_end].strip()
+    wrapped = (
+        "NewsCategoryFrame(category: " + article_var + ".category.toString(), "
+        "title: " + article_var + ".title.toString(), "
+        "content: " + article_var + ".content.toString(), "
+        "feedId: " + article_var + ".feedId.toString(), "
+        "child: (" + expression + "))"
+    )
+    return source[:expression_start] + wrapped + source[expression_end:]
+
+news = _wrap_news_tile(news)
+news_page.write_text(news)
+
+# The assistant preview is already framed in the overlay source.
+assistant = root / "lib" / "features" / "assistant" / "news_assistant_panel.dart"
+
+
+category_checks = {
+    "main news card category frame": "NewsCategoryFrame(" in news_page.read_text(),
+    "assistant search result category frame": "NewsCategoryFrame(" in assistant.read_text(),
+    "category style import": "news_category_style.dart" in news_page.read_text(),
+}
+missing_categories = [name for name, passed in category_checks.items() if not passed]
+if missing_categories:
+    raise SystemExit("ANIO category frame verification failed: " + ", ".join(missing_categories))
+
+print("ANIO category-aware news frames applied")
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/apply_security_hardening.py
+==========================================================================================
+#!/usr/bin/env python3
+"""Apply repeatable ANIO security hardening before Flutter analysis/build."""
+from pathlib import Path
+import re
+
+PROJECT = Path(__file__).resolve().parents[1]
+
+
+def replace_once(text: str, old: str, new: str, label: str) -> str:
+    if new in text:
+        return text
+    if old not in text:
+        raise SystemExit(f"Security patch could not locate expected {label} source block")
+    return text.replace(old, new, 1)
+
+
+def main() -> None:
+    pubspec = PROJECT / "pubspec.yaml"
+    manifest = pubspec.read_text(encoding="utf-8")
+    if "flutter_secure_storage:" not in manifest:
+        manifest = replace_once(
+            manifest,
+            "  shared_preferences: ^2.3.2\n",
+            "  shared_preferences: ^2.3.2\n  flutter_secure_storage: ^9.2.4\n",
+            "pubspec dependencies",
+        )
+        pubspec.write_text(manifest, encoding="utf-8")
+
+    store = PROJECT / "lib/core/store.dart"
+    source = store.read_text(encoding="utf-8")
+    if "package:flutter_secure_storage/flutter_secure_storage.dart" not in source:
+        source = replace_once(
+            source,
+            "import 'package:shared_preferences/shared_preferences.dart';",
+            "import 'package:shared_preferences/shared_preferences.dart';\nimport 'package:flutter_secure_storage/flutter_secure_storage.dart';",
+            "secure storage import",
+        )
+    if "static Future<void> remove(String k)" not in source:
+        source = replace_once(
+            source,
+            "  static Future<void> setList(String k, List<String> v) async {\n    await (await _s).setStringList(k, v);\n  }",
+            "  static Future<void> setList(String k, List<String> v) async {\n    await (await _s).setStringList(k, v);\n  }\n\n  static Future<void> remove(String k) async {\n    await (await _s).remove(k);\n  }",
+            "preference removal helper",
+        )
+    if "class SecureJsonStore" not in source:
+        source += """\n\n/// Encrypted app-private JSON storage backed by Android Keystore.\n/// Use only for secrets/credentials; public news caches remain in JsonStore.\nclass SecureJsonStore {\n  SecureJsonStore(this.key);\n\n  final String key;\n  static const FlutterSecureStorage _storage = FlutterSecureStorage();\n\n  Future<dynamic> read() async {\n    try {\n      final raw = await _storage.read(key: key);\n      return raw == null ? null : jsonDecode(raw);\n    } catch (_) {\n      return null;\n    }\n  }\n\n  Future<void> write(dynamic value) async {\n    await _storage.write(key: key, value: jsonEncode(value));\n  }\n\n  Future<void> delete() async {\n    await _storage.delete(key: key);\n  }\n}\n"""
+    store.write_text(source, encoding="utf-8")
+
+    proxy = PROJECT / "lib/features/connect/proxy_service.dart"
+    source = proxy.read_text(encoding="utf-8")
+    if "package:flutter_secure_storage/flutter_secure_storage.dart" not in source:
+        source = replace_once(
+            source,
+            "import 'package:url_launcher/url_launcher.dart';",
+            "import 'package:url_launcher/url_launcher.dart';\nimport 'package:flutter_secure_storage/flutter_secure_storage.dart';",
+            "proxy secure storage import",
+        )
+    source = replace_once(
+        source,
+        "  final _store = JsonStore('proxies.json');",
+        "  final _store = SecureJsonStore('anio.proxy.cache.v1');\n  final _legacyStore = JsonStore('proxies.json');\n  static const _secureStorage = FlutterSecureStorage();\n  static const _sourcesKey = 'anio.proxy.sources.v1';",
+        "proxy encrypted store",
+    )
+    new_load = """  Future<void> load() async {\n    final encryptedSources = await _secureStorage.read(key: _sourcesKey);\n    if (encryptedSources != null) {\n      try {\n        final decoded = jsonDecode(encryptedSources);\n        sources = decoded is List\n            ? decoded.whereType<String>().where(_isSecureSource).toList()\n            : <String>[];\n      } catch (_) {\n        sources = <String>[];\n      }\n    } else {\n      // One-time migration from plaintext SharedPreferences.\n      final legacy = await Prefs.getList('proxy_sources');\n      sources = (legacy ?? List<String>.of(kDefaultProxySources))\n          .where(_isSecureSource).toList();\n      await _saveSources();\n    }\n    // Remove any leftover plaintext source list after encrypted persistence.\n    await Prefs.remove('proxy_sources');\n\n    // One-time migration from the old plaintext proxies.json file.\n    final encryptedCache = await _store.read();\n    if (encryptedCache == null) {\n      final legacyCache = await _legacyStore.read();\n      if (legacyCache != null) await _store.write(legacyCache);\n    }\n    // Delete the old plaintext copy only after encrypted storage is readable.\n    if (await _store.read() != null) await _legacyStore.delete();\n  }\n\n  bool _isSecureSource(String value) {\n    final uri = Uri.tryParse(value);\n    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&\n        uri.userInfo.isEmpty;\n  }\n\n  Future<void> _saveSources() async {\n    await _secureStorage.write(key: _sourcesKey, value: jsonEncode(sources));\n  }"""
+    if "await _legacyStore.delete()" not in source:
+        source, count = re.subn(
+            r"  Future<void> load\(\) async \{[\s\S]*?\n  \}",
+            new_load,
+            source,
+            count=1,
+        )
+        if count != 1:
+            raise SystemExit("Security patch could not locate ProxyService.load() for secure migration")
+    secure_add = """  Future<void> addSource(String url) async {
+    final u = url.trim();
+    if (!_isSecureSource(u) || sources.contains(u)) return;
+    sources.add(u);
+    await _saveSources();
+    notifyListeners();
+  }"""
+    source, count = re.subn(
+        r"  Future<void> addSource\(String url\) async \{[\s\S]*?\n  \}",
+        secure_add,
+        source,
+        count=1,
+    )
+    if count != 1:
+        raise SystemExit("Security patch could not locate ProxyService.addSource()")
+    if "bool _isSecureSource(String value)" not in source:
+        helper = """  bool _isSecureSource(String value) {
+    final uri = Uri.tryParse(value);
+    return uri != null && uri.scheme == 'https' && uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty;
+  }
+
+"""
+        source = source.replace("  Future<void> addSource(String url) async {", helper + "  Future<void> addSource(String url) async {", 1)
+    if "if (!_isSecureSource(src)) continue;" not in source:
+        source = source.replace(
+            "    for (final src in sources) {",
+            "    for (final src in sources) {\n      if (!_isSecureSource(src)) continue;",
+            1,
+        )
+    source = source.replace("    await Prefs.setList('proxy_sources', sources);", "    await _saveSources();")
+    if "if (!_isSecureSource(src)) continue;" not in source:
+        source = source.replace(
+            "    for (final src in sources) {",
+            "    for (final src in sources) {\n      if (!_isSecureSource(src)) continue;",
+            1,
+        )
+    proxy.write_text(source, encoding="utf-8")
+
+    # This stage runs twice: before pub get, then after flutter create.
+    manifest_path = PROJECT / "android/app/src/main/AndroidManifest.xml"
+    if manifest_path.exists():
+        source = manifest_path.read_text(encoding="utf-8")
+        if 'android:allowBackup="false"' not in source:
+            source = replace_once(
+                source,
+                "    <application\n",
+                '    <application\n        android:allowBackup="false"\n        android:usesCleartextTraffic="false"\n        android:networkSecurityConfig="@xml/network_security_config"\n',
+                "Android application security attributes",
+            )
+        manifest_path.write_text(source, encoding="utf-8")
+        config = PROJECT / "android/app/src/main/res/xml/network_security_config.xml"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        config.write_text(
+            '<?xml version="1.0" encoding="utf-8"?>\n'
+            '<network-security-config>\n'
+            '    <base-config cleartextTrafficPermitted="false">\n'
+            '        <trust-anchors><certificates src="system" /></trust-anchors>\n'
+            '    </base-config>\n'
+            '</network-security-config>\n',
+            encoding="utf-8",
+        )
+
+    print("ANIO security hardening applied (idempotent).")
+
+
+if __name__ == "__main__":
+    main()
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/apply_trends_personalization.py
+==========================================================================================
+#!/usr/bin/env python3
+from pathlib import Path
+root = Path(__file__).resolve().parents[1]
+lib = root / "lib"
+service = lib / "features/news/news_service.dart"
+dashboard = lib / "features/home/anio_dashboard.dart"
+util = lib / "core/util.dart"
+
+# Better Persian-readable extraction from RSS HTML.
+u = util.read_text()
+if "package:html/parser.dart" not in u:
+    u = "import 'package:html/parser.dart' as html_parser;\n" + u
+start = u.index("String stripHtml(String s) {")
+end = u.index("\nfinal _months", start)
+u = u[:start] + r"""String stripHtml(String s) {
+  try {
+    final fragment = html_parser.parseFragment(s);
+    for (final node in fragment.querySelectorAll('script,style,noscript,svg,iframe')) {
+      node.remove();
+    }
+    final out = StringBuffer();
+    for (final node in fragment.nodes) {
+      if (node is html_parser.Element &&
+          ['p','div','br','li','h1','h2','h3','article','section'].contains(node.localName)) {
+        out.write('\n');
+      }
+      out.write(node.text);
+    }
+    return out.toString()
+        .replaceAll('\u00a0', ' ')
+        .replaceAll(RegExp(r'[ \t]+'), ' ')
+        .replaceAll(RegExp(r' *\n *'), '\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  } catch (_) {
+    return s.replaceAll(RegExp(r'<(script|style)[^>]*>[\s\S]*?</\1>', caseSensitive: false), '')
+        .replaceAll(RegExp(r'<br\s*/?>|</p>|</div>|</li>', caseSensitive: false), '\n')
+        .replaceAll(RegExp(r'<[^>]+>'), ' ')
+        .replaceAll('&nbsp;', ' ').replaceAll('&amp;', '&')
+        .replaceAll('&lt;', '<').replaceAll('&gt;', '>')
+        .replaceAll('&quot;', '"').replaceAll('&#39;', "'")
+        .replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+}
+""" + u[end:]
+util.write_text(u)
+
+s = service.read_text()
+if "package:html/parser.dart" not in s:
+    s = s.replace("import 'package:xml/xml.dart';", "import 'package:xml/xml.dart';\nimport 'package:html/parser.dart' as html_parser;", 1)
+s = s.replace(
+"  int get last24 => articles.where((a) => DateTime.now().difference(a.published).inHours < 24).length;",
+"""  int get last24 => articles.where((a) {
+    final age = DateTime.now().difference(a.published);
+    return !age.isNegative && age.inHours < 24;
+  }).length;
+
+  // Editorial trend score: recency and media availability, never fabricated view counts.
+  List<Article> get trending => List<Article>.of(articles)..sort((a, b) {
+    int score(Article x) {
+      final age = DateTime.now().difference(x.published).inHours.clamp(0, 168);
+      final freshness = 168 - age;
+      final image = (x.image?.isNotEmpty ?? false) ? 22 : 0;
+      final video = RegExp(r'<(video|iframe)|youtube|aparat|\\.mp4', caseSensitive: false).hasMatch(x.content) ? 18 : 0;
+      return freshness + image + video;
+    }
+    return score(b).compareTo(score(a));
+  });""", 1)
+s = s.replace(
+"""    final m = RegExp(r\\'''<img[^>]+src=["']([^"']+)["']\\''', caseSensitive: false).firstMatch(content);
+    return m?.group(1);""",
+"""    try {
+      final fragment = html_parser.parseFragment(content);
+      for (final img in fragment.querySelectorAll('img')) {
+        final raw = img.attributes['src'] ?? img.attributes['data-src'] ??
+            img.attributes['data-original'] ?? img.attributes['data-lazy-src'];
+        if (raw != null && raw.startsWith('http')) return raw;
+      }
+    } catch (_) {}
+    final m = RegExp(r\\'''<img[^>]+(?:src|data-src|data-original|data-lazy-src)=["']([^"']+)["']\\''', caseSensitive: false).firstMatch(content);
+    return m?.group(1);""", 1)
+service.write_text(s)
+
+# Personalize the first carousel after repeat visits using explicit article opens.
+d = dashboard.read_text()
+if "package:shared_preferences/shared_preferences.dart" not in d:
+    d = d.replace("import 'package:flutter/material.dart';",
+        "import 'package:flutter/material.dart';\nimport 'package:shared_preferences/shared_preferences.dart';\nimport 'package:url_launcher/url_launcher.dart';", 1)
+d = d.replace("class AnioDashboardPage extends StatelessWidget {\n  const AnioDashboardPage({super.key});",
+"""class AnioDashboardPage extends StatefulWidget {
+  const AnioDashboardPage({super.key});
+  @override
+  State<AnioDashboardPage> createState() => _AnioDashboardPageState();
+}
+
+class _AnioDashboardPageState extends State<AnioDashboardPage> {
+  int _visits = 0;
+  String? _favoriteCategory;
+  final Map<String, int> _categoryTaps = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInterest();
+  }
+
+  Future<void> _loadInterest() async {
+    final prefs = await SharedPreferences.getInstance();
+    _visits = (prefs.getInt('anio_home_visits') ?? 0) + 1;
+    _favoriteCategory = prefs.getString('anio_favorite_category');
+    for (final key in prefs.getKeys().where((k) => k.startsWith('anio_interest_'))) {
+      _categoryTaps[key.substring('anio_interest_'.length)] = prefs.getInt(key) ?? 0;
+    }
+    if (_categoryTaps.isNotEmpty) {
+      _favoriteCategory = _categoryTaps.entries.reduce((a,b) => a.value >= b.value ? a : b).key;
+    }
+    await prefs.setInt('anio_home_visits', _visits);
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _recordInterest(String category) async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = 'anio_interest_' + category;
+    final next = (prefs.getInt(key) ?? 0) + 1;
+    await prefs.setInt(key, next);
+    await prefs.setString('anio_favorite_category', category);
+    if (mounted) setState(() {
+      _categoryTaps[category] = next;
+      _favoriteCategory = category;
+    });
+  }
+
+  void _openArticle(BuildContext context, dynamic article) {
+    _recordInterest(article.category as String);
+    _open(context, ArticlePage(article));
+  }""", 1)
+d = d.replace("final articles = newsService.sorted(newsService.articles).take(8).toList();",
+"""final allTrending = newsService.trending;
+                  final personalized = _visits >= 2 && _favoriteCategory != null;
+                  final articles = (personalized
+                      ? [...allTrending.where((a) => a.category == _favoriteCategory), ...allTrending.where((a) => a.category != _favoriteCategory)]
+                      : allTrending).take(10).toList();""", 1)
+d = d.replace("_mediaPanel(context),", "_mediaPanel(context, articles),", 1)
+d = d.replace("Widget _mediaPanel(BuildContext context) => Container(",
+"""Widget _mediaPanel(BuildContext context, List<dynamic> articles) {
+    final featured = articles.where((a) => a.image != null && a.image.toString().isNotEmpty).firstOrNull;
+    final isVideo = featured != null && RegExp(r'<(video|iframe)|youtube|aparat|\\.mp4', caseSensitive: false).hasMatch(featured.content);
+    final title = _visits >= 2 && _favoriteCategory != null
+        ? 'منتخب‌های داغ ' + _favoriteCategory!
+        : 'تصاویر و ویدئوهای داغ امروز';
+    return InkWell(
+      onTap: featured == null ? () => _open(context, const NewsPage()) : () => _openArticle(context, featured),
+      borderRadius: BorderRadius.circular(26),
+      child: Container(""", 1)
+d = d.replace("""        child: Stack(
+          children: [
+            const Positioned(right: 0, top: 0, child: Icon(Icons.auto_awesome, color: Color(0x66FFFFFF), size: 28)),""",
+"""        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (featured != null) ClipRRect(
+              borderRadius: BorderRadius.circular(26),
+              child: ArticleImage(imageUrl: featured.image as String?, articleUrl: featured.link as String),
+            ),
+            const DecoratedBox(decoration: BoxDecoration(gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: [Color(0x22000000), Color(0xEE07152B)]))),
+            if (isVideo) const Center(child: Icon(Icons.play_circle_fill_rounded, size: 62, color: Colors.white)),
+            const Positioned(right: 0, top: 0, child: Icon(Icons.auto_awesome, color: Color(0xAAFFFFFF), size: 28)),""", 1)
+d = d.replace("Text('ویدئوها و اتفاقات برتر امروز',", "Text(title,", 1)
+d = d.replace("""onPressed: () => _open(context, const PortalPage(kind: 'video')),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: const Text('پخش و کشف ویدئوها'),""",
+"""onPressed: featured == null
+                        ? () => _open(context, const NewsPage())
+                        : () => launchUrl(Uri.parse(featured.link), mode: LaunchMode.externalApplication),
+                    icon: const Icon(Icons.play_arrow_rounded),
+                    label: Text(isVideo ? 'تماشای ویدئو در سایت مرجع' : 'مشاهده خبر در سایت مرجع'),""", 1)
+d = d.replace("""      ),
+    );
+
+  Widget _assistantPanel""", """      ),
+    ),
+    );
+  }
+
+  Widget _assistantPanel""", 1)
+d = d.replace("onTap: () => _open(context, ArticlePage(article)),", "onTap: () => _openArticle(context, article),", 1)
+dashboard.write_text(d)
+print("ANIO trend personalization and Persian RSS extraction applied")
+
