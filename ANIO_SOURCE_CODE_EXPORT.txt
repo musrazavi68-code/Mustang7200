@@ -7449,3 +7449,961 @@ d = d.replace("onTap: () => _open(context, ArticlePage(article)),", "onTap: () =
 dashboard.write_text(d)
 print("ANIO trend personalization and Persian RSS extraction applied")
 
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/auto_repair.sh
+==========================================================================================
+#!/usr/bin/env bash
+# ANIO deterministic progressive repair + quality gate.
+# Safe automated edits only; semantic fixes remain explicit code changes.
+set -Eeuo pipefail
+
+if [[ -f pubspec.yaml ]]; then
+  :
+elif [[ -f "${GITHUB_WORKSPACE:-.}/src/mustang720/pubspec.yaml" ]]; then
+  cd "${GITHUB_WORKSPACE}/src/mustang720"
+else
+  echo "ANIO repair engine: pubspec.yaml not found from $PWD" >&2
+  exit 2
+fi
+
+SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
+LOG_DIR="${RUNNER_TEMP:-/tmp}/anio-diagnostics"
+mkdir -p "$LOG_DIR"
+
+echo "=== ANIO failure-triage self tests ==="
+python3 tool/test_diagnose_flutter_failures.py 2>&1 | tee "$LOG_DIR/failure-triage-self-test.log"
+
+# Apply Android Keystore, HTTPS-only proxy, and backup/network policy hardening.
+python3 tool/apply_security_hardening.py
+python3 - <<'PY'
+from pathlib import Path
+manifest = Path("android/app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+network = Path("android/app/src/main/res/xml/network_security_config.xml").read_text(encoding="utf-8")
+proxy = Path("lib/features/connect/proxy_service.dart").read_text(encoding="utf-8")
+checks = {
+    "Android app backup disabled": 'android:allowBackup="false"' in manifest,
+    "Android cleartext traffic disabled": 'android:usesCleartextTraffic="false"' in manifest,
+    "Network security config denies cleartext": 'cleartextTrafficPermitted="false"' in network,
+    "Proxy cache encrypted": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
+    "Proxy source list encrypted": "_sourcesKey" in proxy and "_saveSources()" in proxy,
+    "Proxy source URLs require HTTPS": "uri.scheme == 'https'" in proxy,
+    "Legacy plaintext proxy file cleanup": "_legacyStore.delete()" in proxy,
+}
+failed = [name for name, ok in checks.items() if not ok]
+if failed:
+    raise SystemExit("ANIO security audit failed: " + ", ".join(failed))
+print("ANIO security audit passed: " + "; ".join(checks))
+PY
+{
+  echo "## ANIO progressive repair engine"
+  echo "- Safe repair: dart fix --apply + Dart formatting."
+  echo "- Verification: Flutter analyzer, source consistency, dependency graph."
+  echo "- Maximum repair/analyze passes: 3; early stop only when source is unchanged."
+} >> "$SUMMARY"
+
+echo "=== ANIO toolchain ==="
+flutter --version | tee "$LOG_DIR/flutter-version.txt"
+dart --version 2>&1 | tee "$LOG_DIR/dart-version.txt"
+test -f pubspec.yaml
+test -f pubspec.lock || { echo "pubspec.lock missing after flutter pub get" | tee "$LOG_DIR/fatal.txt"; exit 2; }
+
+echo "=== Dependency graph ==="
+flutter pub deps --style=compact > "$LOG_DIR/pub-deps.txt"
+if grep -Eiq 'version solving failed|pub get failed' "$LOG_DIR/pub-deps.txt"; then
+  echo "Dependency graph validation failed." | tee "$LOG_DIR/fatal.txt"
+  exit 3
+fi
+
+source_digest() {
+  python3 - <<'PY'
+from pathlib import Path
+import hashlib
+h = hashlib.sha256()
+for root_name in ("lib", "test"):
+    root = Path(root_name)
+    if not root.exists():
+        continue
+    for path in sorted(root.rglob("*.dart")):
+        h.update(str(path).encode("utf-8"))
+        h.update(path.read_bytes())
+print(h.hexdigest())
+PY
+}
+
+PASS=1
+ANALYZE_CODE=1
+REPAIR_SECONDS=0
+STOP_REASON="maximum repair passes reached"
+while [[ "$PASS" -le 3 ]]; do
+  echo "=== Repair/analyze pass $PASS of 3 ==="
+  START=$SECONDS
+  BEFORE="$(source_digest)"
+
+  dart fix --apply 2>&1 | tee "$LOG_DIR/dart-fix-$PASS.log"
+  if [[ -d test ]]; then
+    dart format lib test 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
+  else
+    dart format lib 2>&1 | tee "$LOG_DIR/dart-format-$PASS.log"
+  fi
+  AFTER="$(source_digest)"
+
+  set +e
+  flutter analyze --no-pub 2>&1 | tee "$LOG_DIR/flutter-analyze-$PASS.log"
+  ANALYZE_CODE=${PIPESTATUS[0]}
+  set -e
+
+  DURATION=$((SECONDS - START))
+  REPAIR_SECONDS=$((REPAIR_SECONDS + DURATION))
+  echo "- Pass $PASS duration: ${DURATION}s (analyzer exit: $ANALYZE_CODE)." >> "$SUMMARY"
+
+  if [[ "$ANALYZE_CODE" -eq 0 ]]; then
+    STOP_REASON="analyzer passed"
+    break
+  fi
+  if [[ "$BEFORE" == "$AFTER" ]]; then
+    STOP_REASON="no source changes from safe repairs; repeated passes skipped"
+    echo "$STOP_REASON"
+    break
+  fi
+  PASS=$((PASS + 1))
+done
+
+echo "- Repair/analyze passes executed: $((PASS > 3 ? 3 : PASS))." >> "$SUMMARY"
+echo "- Total repair/analyze time: ${REPAIR_SECONDS}s." >> "$SUMMARY"
+echo "- Stop reason: $STOP_REASON." >> "$SUMMARY"
+
+if [[ "$ANALYZE_CODE" -ne 0 ]]; then
+  echo "- Static analysis: **FAILED** after $((PASS > 3 ? 3 : PASS)) pass(es)." >> "$SUMMARY"
+  LATEST_PASS=$((PASS > 3 ? 3 : PASS))
+  python3 tool/diagnose_flutter_failures.py "$LOG_DIR/flutter-analyze-$LATEST_PASS.log" --label "ANIO analyzer failure diagnosis" || true
+  cat "$LOG_DIR"/flutter-analyze-*.log
+  exit "$ANALYZE_CODE"
+fi
+
+echo "=== Final formatting gate ==="
+if [[ -d test ]]; then
+  dart format --output=none --set-exit-if-changed lib test 2>&1 | tee "$LOG_DIR/final-format-check.log"
+else
+  dart format --output=none --set-exit-if-changed lib 2>&1 | tee "$LOG_DIR/final-format-check.log"
+fi
+
+echo "=== Source consistency audit ==="
+python3 - <<'PY'
+from pathlib import Path
+import re
+root = Path.cwd()
+manifest = (root / "pubspec.yaml").read_text(encoding="utf-8")
+entry = root / "lib/main.dart"
+if not entry.is_file():
+    raise SystemExit("ANIO audit: lib/main.dart is missing")
+if not re.search(r"(?m)^name:[ \t]*[A-Za-z0-9_]+", manifest):
+    raise SystemExit("ANIO audit: pubspec package name is invalid")
+if "flutter:" not in manifest:
+    raise SystemExit("ANIO audit: Flutter SDK dependency is missing")
+dart_files = list((root / "lib").rglob("*.dart"))
+if not dart_files:
+    raise SystemExit("ANIO audit: no Dart source files found")
+for file in dart_files:
+    data = file.read_bytes()
+    if b"\x00" in data:
+        raise SystemExit(f"ANIO audit: NUL byte in {file}")
+print(f"ANIO audit passed: {len(dart_files)} Dart files inspected")
+PY
+
+echo "- Source consistency audit: **PASSED**." >> "$SUMMARY"
+echo "ANIO progressive repair engine completed successfully."
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/build_android_arm64.sh
+==========================================================================================
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# ANIO universal multi-ABI APK builder and verifier.
+# Usage: bash tool/build_android_arm64.sh [project-directory]
+PROJECT_DIR="${1:-.}"
+EXPECTED_PKG="${ANIO_EXPECTED_PACKAGE:-com.anio.app}"
+EXPECTED_VERSION_NAME="${ANIO_VERSION_NAME:-0.2.1}"
+EXPECTED_VERSION_CODE="${ANIO_VERSION_CODE:-3}"
+EXPECTED_MIN_SDK="${ANIO_MIN_SDK:-24}"
+EXPECTED_TARGET_SDK="${ANIO_TARGET_SDK:-36}"
+BUILD_MODE="${ANIO_BUILD_MODE:-debug}"
+REQUIRE_RELEASE_SIGNING="${REQUIRE_RELEASE_SIGNING:-0}"
+
+cd "$PROJECT_DIR"
+for command in flutter python3 unzip sha256sum; do
+  command -v "$command" >/dev/null 2>&1 || { echo "ERROR: missing command: $command" >&2; exit 1; }
+done
+
+echo "=== ANIO multi-architecture build preflight ==="
+test -f pubspec.yaml || { echo "ERROR: pubspec.yaml missing" >&2; exit 1; }
+test -f android/app/src/main/AndroidManifest.xml || { echo "ERROR: AndroidManifest.xml missing" >&2; exit 1; }
+[[ "$BUILD_MODE" == "debug" || "$BUILD_MODE" == "release" ]] || { echo "ERROR: unsupported build mode: $BUILD_MODE" >&2; exit 1; }
+
+if [[ "$BUILD_MODE" == "release" || "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  for key in ANIO_UPLOAD_KEYSTORE_BASE64 ANIO_KEYSTORE_PASSWORD ANIO_KEY_ALIAS ANIO_KEY_PASSWORD; do
+    [[ -n "$(printenv "$key" || true)" ]] || { echo "ERROR: missing release secret: $key" >&2; exit 1; }
+  done
+  mkdir -p android/app
+  printf '%s' "$ANIO_UPLOAD_KEYSTORE_BASE64" | base64 --decode > android/app/anio-upload-key.jks
+  test -s android/app/anio-upload-key.jks
+  keytool -list -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" -alias "$ANIO_KEY_ALIAS" >/dev/null
+  cat > android/key.properties <<EOF
+storePassword=$ANIO_KEYSTORE_PASSWORD
+keyPassword=$ANIO_KEY_PASSWORD
+keyAlias=$ANIO_KEY_ALIAS
+storeFile=app/anio-upload-key.jks
+EOF
+  echo "Persistent release keystore and alias validated."
+elif [[ "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  echo "ERROR: release signing is required but unavailable." >&2
+  exit 1
+else
+  echo "DEBUG signing selected: private testing only."
+fi
+
+if [[ "${ANIO_SECURITY_HARDENING_APPLIED:-0}" != "1" && -f tool/apply_security_hardening.py ]]; then
+  python3 tool/apply_security_hardening.py
+fi
+
+echo "=== Resolve dependencies and build one multi-architecture APK ==="
+flutter pub get
+BUILD_ARGS=(apk "--build-name=$EXPECTED_VERSION_NAME" "--build-number=$EXPECTED_VERSION_CODE" --target-platform android-arm,android-arm64,android-x64)
+if [[ "$BUILD_MODE" == "release" ]]; then BUILD_ARGS+=(--release); APK_NAME="app-release.apk"; else BUILD_ARGS+=(--debug); APK_NAME="app-debug.apk"; fi
+flutter build "${BUILD_ARGS[@]}"
+
+APK_PATH="build/app/outputs/flutter-apk/$APK_NAME"
+[[ -s "$APK_PATH" ]] || { echo "ERROR: expected output missing: $APK_PATH" >&2; ls -lah build/app/outputs/flutter-apk/ || true; exit 1; }
+
+echo "=== Validate archive, ABI, metadata and signature ==="
+unzip -tq "$APK_PATH"
+python3 - "$APK_PATH" <<'PY'
+import sys, zipfile
+apk = sys.argv[1]
+with zipfile.ZipFile(apk) as z:
+    bad = z.testzip()
+    if bad:
+        raise SystemExit(f"Corrupt ZIP entry: {bad}")
+    names = z.namelist()
+    libs = [n for n in names if n.startswith("lib/") and n.endswith(".so")]
+    abis = sorted({n.split("/")[1] for n in libs if len(n.split("/")) > 2})
+required = {"arm64-v8a", "armeabi-v7a"}
+missing = sorted(required - set(abis))
+if missing:
+    raise SystemExit("ERROR: APK is missing required phone ABIs: " + ", ".join(missing))
+print("PASS: phone ABIs present: " + ", ".join(abis))
+if "x86_64" not in abis:
+    print("INFO: x86_64 libraries are optional for ARM-based phones.")
+PY
+
+BT_DIR="$(find "${ANDROID_HOME:?ANDROID_HOME is not set}/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+AAPT="$BT_DIR/aapt"; APKSIGNER="$BT_DIR/apksigner"; ZIPALIGN="$BT_DIR/zipalign"
+for tool in "$AAPT" "$APKSIGNER" "$ZIPALIGN"; do
+  [[ -x "$tool" ]] || { echo "ERROR: Android build tool missing: $tool" >&2; exit 1; }
+done
+"$ZIPALIGN" -c -v 4 "$APK_PATH"
+"$APKSIGNER" verify --verbose "$APK_PATH"
+BADGING="$("$AAPT" dump badging "$APK_PATH")"
+printf '%s\n' "$BADGING"
+python3 - "$BADGING" "$EXPECTED_PKG" "$EXPECTED_VERSION_NAME" "$EXPECTED_VERSION_CODE" "$EXPECTED_MIN_SDK" "$EXPECTED_TARGET_SDK" <<'PY'
+import re, sys
+info, pkg, name, code, min_sdk, target_sdk = sys.argv[1:]
+m = re.search(r"package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'", info)
+if not m:
+    raise SystemExit("ERROR: malformed APK package/version metadata")
+actual_pkg, actual_code, actual_name = m.groups()
+if (actual_pkg, actual_name, actual_code) != (pkg, name, code):
+    raise SystemExit(f"ERROR: found {actual_pkg} {actual_name}+{actual_code}; expected {pkg} {name}+{code}")
+mi = re.search(r"sdkVersion:'([0-9]+)'", info)
+ta = re.search(r"targetSdkVersion:'([0-9]+)'", info)
+if not mi or int(mi.group(1)) != int(min_sdk) or int(mi.group(1)) > 30:
+    raise SystemExit(f"ERROR: minSdk mismatch/incompatible: {mi.group(1) if mi else 'missing'}")
+if not ta or int(ta.group(1)) != int(target_sdk):
+    raise SystemExit(f"ERROR: targetSdk mismatch: {ta.group(1) if ta else 'missing'}")
+if "application-label:'ANIO'" not in info:
+    raise SystemExit("ERROR: launcher label ANIO missing")
+native = re.search(r"^native-code: (.+)$", info, re.MULTILINE)
+if not native or "'arm64-v8a'" not in native.group(1) or "'armeabi-v7a'" not in native.group(1):
+    raise SystemExit("ERROR: APK metadata must include arm64-v8a and armeabi-v7a")
+print(f"PASS: {actual_pkg} {actual_name}+{actual_code}; minSdk={mi.group(1)} targetSdk={ta.group(1)}; multi-ABI={native.group(1)}")
+PY
+"$AAPT" dump permissions "$APK_PATH" | tee apk-permissions.txt
+grep -q "uses-permission: name='android.permission.INTERNET'" apk-permissions.txt || { echo "ERROR: INTERNET permission missing" >&2; exit 1; }
+
+if [[ "$BUILD_MODE" == "release" || "$REQUIRE_RELEASE_SIGNING" == "1" ]]; then
+  "$APKSIGNER" verify --print-certs "$APK_PATH" | tee apk-signature.txt
+  EXPECTED_CERT="$(keytool -exportcert -alias "$ANIO_KEY_ALIAS" -keystore android/app/anio-upload-key.jks -storepass "$ANIO_KEYSTORE_PASSWORD" | sha256sum | awk '{print $1}' | tr '[:upper:]' '[:lower:]')"
+  ACTUAL_CERT="$(sed -n 's/.*certificate SHA-256 digest: //p' apk-signature.txt | head -n1 | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+  [[ -n "$EXPECTED_CERT" && "$EXPECTED_CERT" == "$ACTUAL_CERT" ]] || { echo "ERROR: APK certificate does not match persistent ANIO key" >&2; exit 1; }
+  echo "PASS: persistent release certificate fingerprint matches."
+else
+  echo "PASS: debug signature verified; private testing only."
+fi
+
+FINAL_APK="build/app/outputs/flutter-apk/Anio.apk"
+cp "$APK_PATH" "$FINAL_APK"
+"$ZIPALIGN" -c 4 "$FINAL_APK"
+"$APKSIGNER" verify --verbose "$FINAL_APK"
+sha256sum "$FINAL_APK" | tee Anio.apk.sha256
+ls -lh "$FINAL_APK"
+echo "SUCCESS: verified multi-architecture APK: $FINAL_APK"
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/diagnose_flutter_failures.py
+==========================================================================================
+#!/usr/bin/env python3
+"""Classify Flutter analyzer/test failures without mutating application code."""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+from pathlib import Path
+
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+ANALYZER = re.compile(
+    r"error\s*[•-]\s*(.*?)\s*[•-]\s*([^\s]+\.dart:\d+:\d+)\s*[•-]\s*([a-z_]+)",
+    re.IGNORECASE,
+)
+TEST_FAILURE = re.compile(r"❌\s+(.+?\.dart):\s*(.*?)\s*\(failed\)")
+EXPECTED = re.compile(r"Expected:\s*(.*)")
+ACTUAL = re.compile(r"Actual:\s*(.*)")
+NETWORK = re.compile(r"429|Too Many Requests|temporarily unavailable|Could not (?:GET|resolve)", re.I)
+
+
+def classify_log(content: str, label: str = "Flutter diagnostics") -> list[str]:
+    lines = ANSI.sub("", content).splitlines()
+    findings: list[str] = []
+    seen: set[str] = set()
+
+    for index, line in enumerate(lines):
+        match = ANALYZER.search(line)
+        if match:
+            message, location, code = match.groups()
+            kind = "missing declaration/import" if code == "undefined_method" else "Dart analyzer error"
+            item = f"- **{kind}** at `{location}` (`{code}`): {message.strip()}"
+            if item not in seen:
+                findings.append(item)
+                seen.add(item)
+
+        failure = TEST_FAILURE.search(line)
+        if failure:
+            path, test_name = failure.groups()
+            expected = actual = None
+            for following in lines[index + 1:index + 5]:
+                exp = EXPECTED.search(following)
+                act = ACTUAL.search(following)
+                if exp:
+                    expected = exp.group(1).strip()
+                if act:
+                    actual = act.group(1).strip()
+            detail = f" — expected `{expected}`, received `{actual}`" if expected is not None and actual is not None else ""
+            item = f"- **Test assertion mismatch** in `{path}`: {test_name.strip()}{detail}. Review the rule and assertion; do not rewrite expected values automatically."
+            if item not in seen:
+                findings.append(item)
+                seen.add(item)
+
+    if NETWORK.search(content):
+        item = "- **Repository/network failure** detected (rate limit, temporary outage, or dependency fetch). Retry/backoff is appropriate; do not modify application logic."
+        if item not in seen:
+            findings.append(item)
+            seen.add(item)
+
+    if not findings:
+        findings.append("- No recognized analyzer/test/network signature found. Inspect the attached raw log; no automatic source change was attempted.")
+    return [f"### {label}", *findings]
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("logs", nargs="+", help="Log files to inspect")
+    parser.add_argument("--label", default="Flutter failure triage")
+    args = parser.parse_args()
+    contents = []
+    for name in args.logs:
+        path = Path(name)
+        if path.is_file():
+            contents.append(path.read_text(encoding="utf-8", errors="replace"))
+        else:
+            contents.append(f"Missing diagnostic log: {name}")
+    report = "\n".join(classify_log("\n".join(contents), args.label))
+    print(report)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as stream:
+            stream.write("\n" + report + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/preflight_validate.py
+==========================================================================================
+#!/usr/bin/env python3
+"""ANIO deterministic preflight evaluator.
+
+Runs after the source archive and overlay are assembled, before Flutter builds.
+It applies the deterministic security baseline, then checks project layout,
+required news UI integration, taxonomy tests, and source-path safety.
+"""
+from __future__ import annotations
+
+import re
+import sys
+from pathlib import Path
+
+import os
+import subprocess
+
+PROJECT = Path(__file__).resolve().parents[1]
+ROOT = PROJECT.parent.parent
+SUMMARY = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+
+REQUIRED = {
+    "Flutter manifest": PROJECT / "pubspec.yaml",
+    "application entrypoint": PROJECT / "lib" / "main.dart",
+    "news category classifier": PROJECT / "lib" / "features" / "news" / "news_category_style.dart",
+    "news list page": PROJECT / "lib" / "features" / "news" / "news_page.dart",
+    "assistant news preview": PROJECT / "lib" / "features" / "assistant" / "news_assistant_panel.dart",
+    "category tests": PROJECT / "test" / "news_category_style_test.dart",
+    "responsive tests": PROJECT / "test" / "responsive_test.dart",
+    "automatic repair script": PROJECT / "tool" / "auto_repair.sh",
+    "security hardening script": PROJECT / "tool" / "apply_security_hardening.py",
+    "news repair script": PROJECT / "tool" / "apply_news_repairs.py",
+    "weather payload validator": PROJECT / "lib" / "features" / "extra" / "weather_payload_validator.dart",
+    "weather payload regression tests": PROJECT / "test" / "weather_payload_validator_test.dart",
+    "Ludo turn-rule tests": PROJECT / "test" / "ludo_rules_test.dart",
+}
+
+def fail(message: str) -> None:
+    print(f"ANIO PREFLIGHT ERROR: {message}", file=sys.stderr)
+    raise SystemExit(1)
+
+def main() -> None:
+    print(f"ANIO preflight project: {PROJECT}")
+    missing = [label for label, path in REQUIRED.items() if not path.is_file()]
+    if missing:
+        fail("missing required project files: " + ", ".join(missing))
+
+    # Apply security transformations before dependency resolution and build.
+    subprocess.run([sys.executable, str(PROJECT / "tool" / "apply_security_hardening.py")], check=True)
+
+    manifest = (PROJECT / "pubspec.yaml").read_text(encoding="utf-8")
+    classifier = (PROJECT / "lib/features/news/news_category_style.dart").read_text(encoding="utf-8")
+    news_page = (PROJECT / "lib/features/news/news_page.dart").read_text(encoding="utf-8")
+    assistant = (PROJECT / "lib/features/assistant/news_assistant_panel.dart").read_text(encoding="utf-8")
+    proxy = (PROJECT / "lib/features/connect/proxy_service.dart").read_text(encoding="utf-8")
+    store = (PROJECT / "lib/core/store.dart").read_text(encoding="utf-8")
+    category_tests = (PROJECT / "test/news_category_style_test.dart").read_text(encoding="utf-8")
+    repair = (PROJECT / "tool/apply_news_repairs.py").read_text(encoding="utf-8")
+
+    checks = {
+        "Flutter test dependency declared": bool(re.search(r"(?m)^\s*flutter_test:\s*$", manifest)),
+        "Android Keystore-backed secure storage dependency": "flutter_secure_storage:" in manifest,
+        "proxy cache uses encrypted storage": "SecureJsonStore('anio.proxy.cache.v1')" in proxy,
+        "proxy source URLs use encrypted storage": "_saveSources()" in proxy and "_sourcesKey" in proxy,
+        "plaintext proxy cache migration is present": "_legacyStore" in proxy and "proxies.json" in proxy,
+        "proxy source transport is HTTPS-only": "uri.scheme == 'https'" in proxy,
+        "secure JSON vault is implemented": "class SecureJsonStore" in store,
+        "category resolver present": "forArticle(" in classifier and "class NewsCategoryStyle" in classifier,
+        "safe whole-phrase matching present": "_containsPhrase" in classifier,
+        "main news cards use category frame": "NewsCategoryFrame(" in news_page,
+        "assistant previews use category frame": "NewsCategoryFrame(" in assistant,
+        "unclassified-news regression test present": "unclassified stories use a readable general-news frame" in category_tests,
+        "Arabic/Persian normalization test present": "Arabic yeh and kaf variants normalize" in category_tests,
+        "repair script checks taxonomy in correct path": 'lib / "news_category_style.dart"' in repair,
+        "weather UI validates API arrays before indexing": "isValidOpenMeteoPayload(payload)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
+        "weather validator rejects mismatched parallel arrays": "lists.any((list) => list.length != length)" in (PROJECT / "lib/features/extra/weather_payload_validator.dart").read_text(encoding="utf-8"),
+        "Ludo robot extra rolls use an iterative loop": "while (mounted && !won && turn == 1)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
+        "Ludo robot move avoids recursive continuation": "movePawn(choice, continueRobot: false)" in (PROJECT / "lib/features/extra/extra_hub.dart").read_text(encoding="utf-8"),
+    }
+    failed = [label for label, passed in checks.items() if not passed]
+    if failed:
+        fail("failed checks: " + ", ".join(failed))
+
+    # Resolve every relative Dart import/export/part before invoking Flutter.
+    # This catches overlay/archive mismatches that a file-presence check misses.
+    dart_files = sorted((PROJECT / "lib").rglob("*.dart"))
+    missing_imports = []
+    import_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""")
+    for dart_file in dart_files:
+        source = dart_file.read_text(encoding="utf-8")
+        for match in import_pattern.finditer(source):
+            uri = match.group(1)
+            if ":" in uri or uri.startswith("/"):
+                continue
+            target = (dart_file.parent / uri).resolve()
+            if not target.is_file():
+                missing_imports.append(
+                    f"{dart_file.relative_to(PROJECT)} -> {uri}"
+                )
+    if missing_imports:
+        fail("unresolved relative Dart imports: " + "; ".join(missing_imports[:20]))
+
+    # Catch the exact duplicated-path regression seen in earlier Actions runs.
+    bad_fragments = (
+        'lib / "features" / "news" / "features" / "news"',
+        'lib/features/news/features/news',
+        'features/news/features/news',
+    )
+    for path in (PROJECT / "tool").glob("*.py"):
+        if path.resolve() == Path(__file__).resolve():
+            continue
+        source = path.read_text(encoding="utf-8")
+        if any(fragment in source for fragment in bad_fragments):
+            fail(f"duplicated news path detected in {path.relative_to(PROJECT)}")
+
+    lines = [
+        "## ANIO preflight evaluator",
+        "- Result: **PASSED**",
+        f"- Project root: {PROJECT.relative_to(ROOT)}",
+        f"- Checks passed: {len(checks) + len(REQUIRED) + 2}",
+        f"- Dart source files checked for local imports: {len(dart_files)}",
+        "- Required source/test files: present",
+        "- News list and assistant frame integration: present",
+        "- Category regression tests: present",
+        "- Proxy secrets and source URLs: Android Keystore-backed encrypted storage",
+        "- Legacy plaintext proxy cache: one-time migration and cleanup",
+        "- Proxy source transport: HTTPS only",
+        "- Relative Dart imports/exports/parts: resolved",
+        "- Duplicate-path regression: not detected",
+    ]
+    with SUMMARY.open("a", encoding="utf-8") as stream:
+        stream.write("\n".join(lines) + "\n")
+    print("ANIO preflight PASSED")
+
+if __name__ == "__main__":
+    main()
+
+
+
+==========================================================================================
+FILE: .anio_overlay/tool/test_diagnose_flutter_failures.py
+==========================================================================================
+#!/usr/bin/env python3
+import unittest
+from diagnose_flutter_failures import classify_log
+
+
+class FailureTriageTests(unittest.TestCase):
+    def test_classifies_missing_method_analyzer_error(self):
+        report = classify_log(
+            "error • The method 'parseFeedImportText' isn't defined • "
+            "lib/features/extra/extra_hub.dart:1055:18 • undefined_method"
+        )
+        self.assertTrue(any("missing declaration/import" in line for line in report))
+        self.assertTrue(any("parseFeedImportText" in line for line in report))
+
+    def test_classifies_assertion_mismatch_without_suggesting_auto_rewrite(self):
+        report = classify_log(
+            "❌ test/ludo_rules_test.dart: exact finish (failed)\n"
+            "Expected: [1, 2]\n  Actual: [0, 1]"
+        )
+        joined = "\n".join(report)
+        self.assertIn("Test assertion mismatch", joined)
+        self.assertIn("do not rewrite expected values automatically", joined)
+
+    def test_classifies_transient_dependency_failure(self):
+        report = classify_log("Could not GET https://repo.example/artifact: 429 Too Many Requests")
+        self.assertTrue(any("Repository/network failure" in line for line in report))
+
+    def test_unknown_failure_is_reported_without_source_mutation(self):
+        report = classify_log("Some unclassified failure")
+        self.assertTrue(any("no automatic source change" in line for line in report))
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
+
+
+
+==========================================================================================
+FILE: .github/scripts/anio-emulator-smoke-test.sh
+==========================================================================================
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+APK="src/mustang720/build/app/outputs/flutter-apk/Anio.apk"
+FULL_LOG="$RUNNER_TEMP/anio-full-logcat.log"
+FILTERED_LOG="$RUNNER_TEMP/anio-startup-diagnostics.log"
+
+finish() {
+  local rc=$?
+  trap - EXIT
+  set +e
+  adb logcat -d -v threadtime > "$FULL_LOG" 2>&1
+  adb logcat -d -s AndroidRuntime:E flutter:I ActivityTaskManager:E PackageManager:E > "$FILTERED_LOG" 2>&1
+  echo "ANIO emulator diagnostic capture finished (script exit: $rc)."
+  exit "$rc"
+}
+trap finish EXIT
+
+test -f "$APK"
+echo "=== Emulator device compatibility ==="
+adb wait-for-device
+adb shell getprop ro.build.version.sdk
+adb shell getprop ro.product.cpu.abi
+adb shell getprop ro.product.cpu.abilist
+echo "=== APK native ABI contents ==="
+unzip -l "$APK" | grep -E 'lib/[^/]+/[^/]+\.so' || true
+echo "=== Install APK ==="
+adb install -r "$APK"
+adb shell dumpsys package com.anio.app | grep -E 'versionName|versionCode|primaryCpuAbi|secondaryCpuAbi|pkgFlags' || true
+adb logcat -c
+adb shell am force-stop com.anio.app
+echo "=== Resolve and launch application activity ==="
+adb shell cmd package resolve-activity --brief com.anio.app || true
+adb shell monkey -p com.anio.app 1
+sleep 20
+echo "=== ANIO startup diagnostics ==="
+cat "$FILTERED_LOG" 2>/dev/null || true
+ANIO_PID="$(adb shell pidof com.anio.app | tr -d '\r' || true)"
+if [[ -z "$ANIO_PID" ]]; then
+  echo "::error::ANIO installed but its process did not remain alive. Crash and activity diagnostics follow."
+  grep -Ei -C 4 'FATAL EXCEPTION|AndroidRuntime|com\.anio\.app|INSTALL_FAILED|Unable to|Exception|SIG[A-Z]+' "$FULL_LOG" | tail -n 240 || true
+  exit 1
+fi
+echo "ANIO installed and remained running after launch (PID: $ANIO_PID)."
+
+
+
+==========================================================================================
+FILE: .github/scripts/audit_anio_project.py
+==========================================================================================
+#!/usr/bin/env python3
+"""Deep ANIO source audit: imports, names, Unicode controls, assets, XML and Gradle identity."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import unicodedata
+import xml.etree.ElementTree as ET
+from collections import Counter
+from pathlib import Path
+
+PROJECT = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else Path("src/mustang720").resolve()
+SUMMARY = Path(os.environ.get("GITHUB_STEP_SUMMARY", "/dev/null"))
+MANIFEST = PROJECT / "pubspec.yaml"
+DART_ROOT = PROJECT / "lib"
+errors: list[str] = []
+warnings: list[str] = []
+counts: Counter[str] = Counter()
+
+
+def fail(message: str) -> None:
+    errors.append(message)
+
+
+def dependency_names(text: str) -> set[str]:
+    result: set[str] = set()
+    active = False
+    for line in text.splitlines():
+        if re.match(r"^(dependencies|dev_dependencies):\s*$", line):
+            active = True
+            continue
+        if active and line and not line.startswith(" "):
+            active = False
+        if active:
+            match = re.match(r"^  ([A-Za-z0-9_]+):", line)
+            if match:
+                result.add(match.group(1))
+    return result
+
+
+if not MANIFEST.is_file() or not (DART_ROOT / "main.dart").is_file():
+    raise SystemExit(f"ANIO project manifest or lib/main.dart missing under {PROJECT}")
+
+pubspec = MANIFEST.read_text(encoding="utf-8")
+package_match = re.search(r"(?m)^name:\s*([A-Za-z0-9_]+)\s*$", pubspec)
+if not package_match:
+    fail("pubspec.yaml has no valid top-level package name")
+package_name = package_match.group(1) if package_match else ""
+dependencies = dependency_names(pubspec)
+dart_files = sorted(DART_ROOT.rglob("*.dart"))
+if not dart_files:
+    fail("No Dart source files were found")
+
+relative_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]([^'"]+)['"]""")
+package_pattern = re.compile(r"""(?m)^\s*(?:import|export|part)\s+['"]package:([^/]+)/""")
+declarations = Counter()
+declaration_locations: dict[str, list[str]] = {}
+for path in dart_files:
+    rel = path.relative_to(PROJECT).as_posix()
+    counts["dart_files"] += 1
+    try:
+        raw = path.read_bytes()
+        source = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        fail(f"Invalid UTF-8 in {rel}: {exc}")
+        continue
+    if b"\x00" in raw:
+        fail(f"NUL byte in Dart source: {rel}")
+    if "\ufffd" in source:
+        fail(f"Unicode replacement character U+FFFD in Dart source: {rel}")
+    for ch in source:
+        code = ord(ch)
+        if (unicodedata.category(ch) == "Cc" and ch not in "\n\r\t") or code in range(0x202A, 0x202F) or code in range(0x2066, 0x206A):
+            fail(f"Suspicious control/bidirectional character U+{code:04X} in {rel}")
+            break
+    for match in relative_pattern.finditer(source):
+        uri = match.group(1)
+        if ":" in uri or uri.startswith("/"):
+            continue
+        target = (path.parent / uri).resolve()
+        if not target.is_file():
+            fail(f"Unresolved local Dart URI: {rel} -> {uri}")
+    for match in package_pattern.finditer(source):
+        dep = match.group(1)
+        if dep not in {"flutter", "flutter_localizations", package_name} and dep not in dependencies:
+            fail(f"Package import '{dep}' in {rel} is absent from pubspec dependencies")
+    for match in re.finditer(r"(?m)^\s*(?:abstract\s+)?(?:class|enum|mixin|extension\s+type)\s+([A-Za-z][A-Za-z0-9_]*)", source):
+        symbol = match.group(1)
+        if not symbol.startswith("_"):
+            declarations[symbol] += 1
+            declaration_locations.setdefault(symbol, []).append(rel)
+
+for symbol, total in declarations.items():
+    if total > 1:
+        locations = ", ".join(declaration_locations[symbol])
+        warnings.append(f"Repeated public Dart symbol '{symbol}' appears in: {locations}")
+
+counts["public_symbols"] = sum(declarations.values())
+counts["package_dependencies"] = len(dependencies)
+
+# Check literal local asset paths and pubspec asset declarations.
+asset_roots = set()
+for match in re.finditer(r"(?m)^\s*assets:\s*$", pubspec):
+    tail = pubspec[match.end():]
+    for line in tail.splitlines():
+        if line and not line.startswith(" "):
+            break
+        item = re.match(r"^\s+-\s+(.+?)\s*$", line)
+        if item:
+            asset_roots.add(item.group(1).strip("'\""))
+for path in PROJECT.rglob("*.dart"):
+    if any(part in {".dart_tool", "build"} for part in path.parts):
+        continue
+    source = path.read_text(encoding="utf-8", errors="replace")
+    for match in re.finditer(r"""(?:Image\.asset|AssetImage|rootBundle\.load)\(\s*['"]([^'"]+)['"]""", source):
+        asset = match.group(1)
+        if asset.startswith(("http:", "https:", "package:")):
+            continue
+        if not (PROJECT / asset).is_file() and not any(asset.startswith(root.rstrip("/") + "/") for root in asset_roots):
+            fail(f"Referenced local asset is missing or not declared: {path.relative_to(PROJECT)} -> {asset}")
+
+android = PROJECT / "android"
+xml_manifest = android / "app/src/main/AndroidManifest.xml"
+if not xml_manifest.is_file():
+    fail("AndroidManifest.xml missing")
+else:
+    try:
+        root = ET.parse(xml_manifest).getroot()
+        android_ns = "{http://schemas.android.com/apk/res/android}"
+        app = root.find("application")
+        if app is None:
+            fail("Android manifest has no application element")
+        elif app.attrib.get(android_ns + "label") != "ANIO":
+            fail("Android application label is not ANIO")
+        if not any(p.attrib.get(android_ns + "name") == "android.permission.INTERNET" for p in root.findall("uses-permission")):
+            fail("Android INTERNET permission is missing")
+    except ET.ParseError as exc:
+        fail(f"AndroidManifest.xml is malformed: {exc}")
+
+gradle_candidates = [android / "app/build.gradle.kts", android / "app/build.gradle"]
+gradle_file = next((p for p in gradle_candidates if p.is_file()), None)
+if gradle_file is None:
+    fail("Android app Gradle build file is missing")
+else:
+    gradle = gradle_file.read_text(encoding="utf-8")
+    if "com.anio.app" not in gradle:
+        fail("Android applicationId/namespace does not include com.anio.app")
+    if "versionCode = 3" not in gradle and not re.search(r"versionCode\s+3", gradle):
+        fail("Android versionCode is not 3")
+    if '"0.2.1"' not in gradle:
+        fail("Android versionName is not 0.2.1")
+
+merge_manifest = PROJECT / ".anio-source-merge-manifest.json"
+if not merge_manifest.is_file():
+    fail("Auditable source-merge manifest is missing")
+else:
+    try:
+        merge = json.loads(merge_manifest.read_text(encoding="utf-8"))
+        counts["source_archive_files"] = int(merge.get("base_file_count", 0))
+        counts["overlay_files"] = int(merge.get("overlay_file_count", 0))
+        counts["reviewed_collisions"] = len(merge.get("reviewed_collisions", []))
+        if not merge.get("source_sha256"):
+            fail("Source merge manifest has no archive SHA-256")
+    except (ValueError, TypeError) as exc:
+        fail(f"Source merge manifest is invalid JSON: {exc}")
+
+# Inspect repository names and unexpected control characters without rejecting Persian/ZWNJ text.
+for path in PROJECT.rglob("*"):
+    if not path.is_file():
+        continue
+    counts["project_files"] += 1
+    for part in path.relative_to(PROJECT).parts:
+        if any(unicodedata.category(ch) == "Cc" for ch in part):
+            fail(f"Control character in project path: {path.relative_to(PROJECT)}")
+            break
+
+print("ANIO deep source audit")
+for key, value in sorted(counts.items()):
+    print(f"  {key}: {value}")
+for warning in warnings:
+    print("WARNING: " + warning)
+for error in errors:
+    print("ERROR: " + error)
+if errors:
+    report = "## ANIO deep source audit — FAILED\n" + "\n".join(f"- {x}" for x in errors[:80]) + "\n"
+    with SUMMARY.open("a", encoding="utf-8") as out:
+        out.write(report)
+    raise SystemExit(f"ANIO deep source audit found {len(errors)} blocking issue(s)")
+report = [
+    "## ANIO deep source audit — PASSED",
+    f"- Project files inspected: {counts['project_files']}",
+    f"- Dart files inspected: {counts['dart_files']}",
+    f"- Public Dart symbols inventoried: {counts['public_symbols']}",
+    f"- Declared package dependencies: {counts['package_dependencies']}",
+    f"- Uploaded archive files recorded: {counts['source_archive_files']}",
+    f"- Overlay files recorded: {counts['overlay_files']}",
+    f"- Reviewed merge collisions: {counts['reviewed_collisions']}",
+]
+if warnings:
+    report.append(f"- Non-blocking repeated public symbol names: {len(warnings)} (see log)")
+with SUMMARY.open("a", encoding="utf-8") as out:
+    out.write("\n".join(report) + "\n")
+print("ANIO deep source audit PASSED")
+
+
+
+==========================================================================================
+FILE: .github/scripts/merge_anio_sources.py
+==========================================================================================
+#!/usr/bin/env python3
+"""Deterministic, auditable merge of the uploaded ANIO source and proven overlay."""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import sys
+import tempfile
+import zipfile
+from pathlib import Path, PurePosixPath
+
+ALLOWED_COLLISIONS = {
+    "pubspec.yaml": "overlay manifest is the maintained superset (includes audio and test dependencies)",
+    "lib/main.dart": "overlay entry point integrates the responsive ANIO dashboard and feature navigation",
+    "lib/features/telegram/telegram_page.dart": "overlay contains the validated Telegram UI integration",
+    "lib/features/telegram/telegram_service.dart": "overlay contains the validated Telegram service integration",
+}
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def dependency_names(path: Path) -> set[str]:
+    text = path.read_text(encoding="utf-8")
+    lines = text.splitlines()
+    try:
+        start = next(i for i, line in enumerate(lines) if line.strip() == "dependencies:")
+    except StopIteration:
+        return set()
+    names: set[str] = set()
+    for line in lines[start + 1:]:
+        if line and not line.startswith(" "):
+            break
+        if line.startswith("  ") and not line.startswith("    "):
+            key = line.strip().split(":", 1)[0]
+            if key:
+                names.add(key)
+    return names
+
+
+def main() -> None:
+    if len(sys.argv) != 4:
+        raise SystemExit("usage: merge_anio_sources.py SOURCE.zip OVERLAY_DIR DEST_DIR")
+    archive, overlay, destination = map(Path, sys.argv[1:])
+    if not archive.is_file() or not overlay.is_dir():
+        raise SystemExit("Source archive or overlay directory is missing")
+    if destination.exists():
+        shutil.rmtree(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+
+    with tempfile.TemporaryDirectory(prefix="anio-source-") as temp:
+        extracted = Path(temp)
+        with zipfile.ZipFile(archive) as bundle:
+            bad = bundle.testzip()
+            if bad:
+                raise SystemExit(f"Corrupt source archive entry: {bad}")
+            members = bundle.namelist()
+            for member in members:
+                item = PurePosixPath(member)
+                if item.is_absolute() or ".." in item.parts:
+                    raise SystemExit(f"Unsafe archive path rejected: {member}")
+            bundle.extractall(extracted)
+
+        roots = [p for p in extracted.iterdir() if p.is_dir()]
+        base = extracted / "mustang720"
+        if not base.is_dir():
+            raise SystemExit("Archive must contain the expected top-level mustang720/ directory")
+        shutil.copytree(base, destination)
+
+    base_dependencies = dependency_names(destination / "pubspec.yaml")
+    overlay_dependencies = dependency_names(overlay / "pubspec.yaml")
+    missing = sorted(base_dependencies - overlay_dependencies)
+    if missing:
+        raise SystemExit("Overlay pubspec would drop source dependencies: " + ", ".join(missing))
+
+    collisions: list[dict[str, str]] = []
+    overlay_files = sorted(p for p in overlay.rglob("*") if p.is_file())
+    for source in overlay_files:
+        relative = source.relative_to(overlay).as_posix()
+        target = destination / relative
+        if target.exists():
+            reason = ALLOWED_COLLISIONS.get(relative)
+            if reason is None:
+                raise SystemExit(f"Unreviewed source collision; refusing silent overwrite: {relative}")
+            collisions.append({"path": relative, "resolution": "overlay", "reason": reason})
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target)
+
+    manifest = {
+        "source_archive": archive.name,
+        "source_sha256": sha256(archive),
+        "base_file_count": sum(1 for p in destination.rglob("*") if p.is_file()),
+        "overlay_file_count": len(overlay_files),
+        "reviewed_collisions": collisions,
+        "policy": "keep all non-conflicting source modules; overlay only explicitly reviewed integration files; never silently delete source files",
+    }
+    (destination / ".anio-source-merge-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    print("ANIO source merge passed")
+    print(f"Archive SHA-256: {manifest['source_sha256']}")
+    print(f"Overlay files: {len(overlay_files)}; reviewed collisions: {len(collisions)}")
+    for item in collisions:
+        print(f"  {item['path']} -> overlay ({item['reason']})")
+
+
+if __name__ == "__main__":
+    main()
+
