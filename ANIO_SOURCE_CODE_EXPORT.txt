@@ -3770,3 +3770,509 @@ Treat the newly supplied hand sketch (2026-12-10) as the primary visual referenc
 - Repeated category-chip and news-card local components were created in the file.
 - Current media areas are editable color placeholders, not final licensed photography. The Figma file is a design prototype, not proof that Flutter screens have been fully ported or that Web/iOS builds exist.
 
+
+
+
+==========================================================================================
+FILE: .anio_overlay/docs/ANDROID_INSTALL_COMPATIBILITY.md
+==========================================================================================
+# Android installation compatibility — ANIO
+
+## Verified comparison baseline
+
+The earlier Android artifact from workflow run 44563371319 (2026-11-19) was downloaded and inspected directly from its APK. It used:
+
+- Package ID: `com.mustang720.mustang720`
+- Display label: `mustang720`
+- Version name/code: `0.1.0` / `1`
+- Minimum SDK: 24
+- Target SDK: 36
+- Requested install permissions: Internet only, plus the AndroidX-generated signature-scoped dynamic receiver permission.
+- ABIs: `arm64-v8a`, `armeabi-v7a`, `x86_64`
+
+The ANIO APK from run 48589049228 was also inspected directly. It had the same minimum/target SDK and the same permission profile, but its package ID is `com.anio.app` and its label is `ANIO`.
+
+## Why Android treats the new APK differently
+
+The package IDs differ, so Android regards ANIO as a separate application rather than an in-place update of the old Mustang720 installation. The APK signing certificates also differ:
+
+- Earlier APK certificate SHA-256: `b9685771ad31ea1b64519ae0a15fe9c207391bddaa41262682b90975fe024f59`
+- Earlier ANIO APK certificate SHA-256: `b486a03a9a66817130b642c040cd4f39ae6d552faa997ee4b417e770e99eac72`
+
+Both APKs use an Android debug certificate. The previous ephemeral debug private key is not recoverable from the APK, so it cannot be reused to sign an update. An update over the old app would require both the same application ID and the original signing key. Neither condition is met by the ANIO rebrand build. Do not uninstall the old app unless the user has decided that its local data can be discarded.
+
+## Improvements carried into the next ANIO build
+
+- Keep the minimal legacy permission profile: Internet only; fail CI if any additional requested permission appears (other than AndroidX's signature-scoped generated permission).
+- Keep `minSdk 24` and `targetSdk 36`.
+- Keep ARM64, ARMv7, and x86_64 native libraries.
+- Increment ANIO to version `0.2.0`, versionCode `2`.
+- Keep package ID `com.anio.app` and display label `ANIO` stable for future ANIO updates.
+- Verify package, version, SDK levels, permission allowlist, APK signature, ZIP alignment, and ABI presence before publishing the artifact.
+
+## Important release-signing requirement
+
+The current CI APK is debug-signed for test installation. For durable in-place updates of ANIO 0.2.0 and later, configure one persistent release keystore and keep its password/alias in protected GitHub Actions secrets. Every future release must be signed with that same private key. Rotating the signing key or switching between debug keys will block Android updates even if the package ID is unchanged.
+
+The user's browser/file-manager permission to install apps from unknown sources is an Android device setting, not an APK runtime permission. The app cannot silently grant or bypass that device-level permission.
+
+
+
+==========================================================================================
+FILE: .anio_overlay/docs/ANIO_DESIGN_REQUIREMENTS.md
+==========================================================================================
+# ANIO — Design and platform requirements (addition, 2026-12-10)
+
+This document supplements the existing ANIO requirements. It does not replace existing features or authorize merging the draft PR.
+
+## Platforms and responsive layouts
+- Keep Flutter as the application implementation framework.
+- Add native iOS delivery to the target matrix alongside Android and Web; include iPadOS support.
+- Plan and validate responsive layouts across phone, large-phone, landscape, tablet, desktop/web, and foldable form factors, including compact/expanded foldable states and iPad split/multitasking widths.
+- Do not claim an iOS build is available until Apple signing, provisioning, and a successful iOS build on a macOS runner are configured and verified. Android/Web success does not prove iOS success.
+- Use adaptive navigation, safe areas, orientation-aware constraints, and breakpoint-based layouts rather than fixed pixel positioning.
+
+## Figma design workflow
+- Use Figma in addition to Flutter: establish page flows, low/high-fidelity screens, reusable components, design tokens, variants, and responsive frames before translating the approved design into Flutter.
+- Maintain design-to-code parity for typography, spacing, colors, radii, shadows, card treatments, and interaction states.
+- Keep the Figma source/design handoff distinct from the Flutter source. Do not claim a Figma file or prototype has been created until an actual Figma workspace/file is connected and the artifact exists.
+
+## Uploaded hand sketch — visual direction
+Treat the newly supplied hand sketch (2026-12-10) as the primary visual reference for the next UI design pass. Preserve its four-screen composition and visual intent:
+1. Welcome/entry screen: deep navy background; prominent media/play panel near the top; friendly interactive robot/assistant in the middle; concise helper copy and two small round shortcut controls near the bottom.
+2. Daily dashboard: a compact weather and daily-information panel with city/condition, multi-day forecast icons, quick status/action icons, and a clean vertical arrangement of information cards.
+3. Visual discovery/cards screen: top utility row with search, refresh, and filter controls; a dense, evenly spaced grid of large rounded image cards.
+4. News screen: top utility row and category/filter chips; image-led, asymmetrical/masonry-style news cards with varied card sizes and clear text overlays.
+- Use the sketch's dark navy surfaces, luminous blue accents, rounded translucent/glass-like cards, soft depth, and expressive image color as inspiration; refine for legibility, accessibility, and production-quality consistency.
+- Keep Persian RTL as the default content direction while supporting localized text expansion and platform-native behavior.
+
+## Design validation
+- Produce Figma frames for representative narrow phone, large phone, foldable compact/expanded, iPad portrait/landscape, and web/desktop widths.
+- Validate text scaling, safe areas, touch targets, keyboard/scroll behavior, image aspect ratios, loading/empty/error states, and navigation on each layout class.
+- Preserve all previously requested ANIO capabilities and existing working source features while applying the new visual system.
+
+## News category frames (addition, 2026-12-10)
+- Draw a thin 1.25 px category-specific outline around every article card; keep it consistent in the main news list and assistant search results.
+- Sports: phosphor/lime green; technology: turquoise; culture and arts: purple; politics: black with a subtle contrast halo; social: yellow; employment: white.
+- Additional categories: economy amber, health coral, science indigo, entertainment pink, environment leaf green, international slate blue, and general news luminous blue.
+- Resolve category from the source/feed category first. If it is missing or generic, score title and body keywords; ties or low-confidence classifications fall back to general news rather than forcing a wrong category.
+- Use the same resolver anywhere a category frame is rendered, including list cards and assistant search previews; preserve RTL, contrast, clipping, tap targets, and screen-reader labels.
+- Add unit tests for category precedence, Persian/Arabic character normalization, keyword fallback, and unknown-category behavior.
+
+
+## Figma design handoff (2026-12-10)
+- Editable Figma file: https://www.figma.com/design/Tu2xGa286wm6Cv4ssQ8XuT
+- Created frames: welcome, daily dashboard, discovery/cards, news, foldable compact (360 px), foldable expanded (720 px), tablet landscape (1024 px), and desktop (1440 px).
+- Phone frames use 390 × 844 px. Responsive samples use 360 × 800, 720 × 900, 1024 × 768, and 1440 × 900 px.
+- Text layers use Noto Sans Arabic for Persian RTL content. Frame and text-layer inventory was read back from Figma; all eight frames and their editable text nodes were verified.
+- Repeated category-chip and news-card local components were created in the file.
+- Current media areas are editable color placeholders, not final licensed photography. The Figma file is a design prototype, not proof that Flutter screens have been fully ported or that Web/iOS builds exist.
+
+
+
+==========================================================================================
+FILE: .anio_overlay/docs/RELEASE_SIGNING_SETUP.md
+==========================================================================================
+# ANIO Android release signing setup
+
+This guide configures the one permanent Android upload key used for every future ANIO update.
+
+## Important: create the key once
+
+- Generate one keystore and keep it for the lifetime of this Android application.
+- Never regenerate it for a routine release. Replacing it can prevent existing installations from accepting updates.
+- Keep two encrypted offline backups of the `anio-upload-key.jks` file.
+- Store both passwords in a password manager. Never commit the keystore or passwords to Git.
+- If ANIO is enrolled in Google Play App Signing, use the upload key registered with that Play Console app. Do not substitute a new key.
+
+## 1. Generate the permanent keystore
+
+Install a JDK (Java 17 or newer) on a trusted computer, or in Termux on Android install an OpenJDK package that provides `keytool`.
+
+Run once in a private folder:
+
+```sh
+keytool -genkeypair -v \
+  -keystore anio-upload-key.jks \
+  -alias anio-upload \
+  -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Use a strong store password and a strong key password. You may use the same strong password for both, but record both values separately. Keep the alias exactly `anio-upload`. Do not upload the keystore to GitHub as a normal repository file.
+
+## 2. Encode the keystore for GitHub Actions
+
+Linux / macOS / Termux:
+
+```sh
+base64 -w 0 anio-upload-key.jks
+```
+
+If your base64 command does not support `-w`:
+
+```sh
+base64 anio-upload-key.jks | tr -d '\\r\\n'
+```
+
+Copy the complete single-line output directly into the GitHub secret field. Do not paste it into ChatGPT, an issue, a commit, or a workflow log. The Base64 text is the private signing key in an encoded form, not a public value.
+
+## 3. Add exactly these four Actions secrets
+
+Open the repository's **Settings → Secrets and variables → Actions → New repository secret**:
+
+https://github.com/musrazavi68-code/Mustang7200/settings/secrets/actions
+
+Create these names exactly:
+
+| Secret name | Value |
+|---|---|
+| `ANIO_UPLOAD_KEYSTORE_BASE64` | The complete Base64 output from step 2 |
+| `ANIO_KEYSTORE_PASSWORD` | The keystore store password |
+| `ANIO_KEY_ALIAS` | `anio-upload` |
+| `ANIO_KEY_PASSWORD` | The private key password |
+
+Do not send any of these values in chat. Configure all four together. A partial configuration intentionally fails closed.
+
+## 4. Trigger and verify a release
+
+**This section is not needed for the current private testing phase.** The workflow defaults to a DEBUG-signed APK when `build_mode=debug` is selected. Do not create or register a keystore just to install and test the app. A debug APK is not for public distribution and may not update an app installed with a different signing certificate.
+
+Only when you decide to publish ANIO, after saving all four secrets, open:
+
+https://github.com/musrazavi68-code/Mustang7200/actions
+
+Run **Build ANIO Android APK** on branch `anio-redesign-phase-1` using **Run workflow**, choose `build_mode=release`, and start the workflow. For private testing, leave the mode as `debug` and do not configure signing secrets.
+
+The workflow now validates the keystore, store password, alias, and private-key entry before enabling release packaging. It then builds a release APK, checks ZIP alignment and the APK certificate against the permanent keystore, and verifies the ANIO package identity and required Android metadata.
+
+A successful test-only run is not an APK release. The release is complete only when the run uploads the artifact named **Anio.apk** and the signer-certificate verification passes.
+
+## 5. Updating the app later
+
+Always sign every future update with this same keystore and alias. Increment Android `versionCode` for each update. Never replace the key merely because a password or file was misplaced; restore the encrypted backup and recover the saved passwords first.
+
+## Current repository state
+
+The workflow defaults to a DEBUG-signed internal-test APK and does not read or require release secrets in debug mode. Release mode requires all four secrets, validates the keystore, and refuses to fall back to debug signing. Do not configure release signing until publication is intended. Repository Actions secrets are not readable through the source-code API, so their presence must be confirmed by a workflow run; do not infer configuration from a successful analysis/test job.
+
+
+
+==========================================================================================
+FILE: .anio_overlay/docs/SECURITY_BASELINE.md
+==========================================================================================
+# ANIO Android security baseline
+
+## Implemented in the Android build pipeline
+
+- Telegram proxy secrets and the cached proxy list are stored with `flutter_secure_storage`, using Android Keystore-backed encryption.
+- Proxy-source URLs are also stored in secure storage. Only HTTPS source URLs without embedded user-info are accepted.
+- A one-time migration copies the old plaintext `proxies.json` cache into secure storage and deletes the plaintext file only after the encrypted copy can be read.
+- A one-time migration moves the old `proxy_sources` preference into secure storage and removes the plaintext preference.
+- Android app backup is disabled to prevent app-private proxy data from being copied through ordinary Android backup.
+- Android cleartext HTTP traffic is disabled by manifest and Network Security Config. System certificate trust is retained; no custom trust-all certificate handler is used.
+- The build runs a security audit on each Android build and fails if the required controls are absent.
+- Partial release-signing secret configuration now fails closed rather than silently reverting to a debug signer.
+
+## Data classification
+
+Public RSS articles, public Telegram posts, themes, and ordinary display preferences are not authentication secrets. They remain in the app-private cache/preferences for offline use. Proxy credentials and proxy source URLs are the protected values.
+
+## Release signing is a separate requirement
+
+APK signing is not data encryption. A persistent upload keystore is required for safe in-place updates. Configure all four repository Actions secrets together:
+
+- `ANIO_UPLOAD_KEYSTORE_BASE64`
+- `ANIO_KEYSTORE_PASSWORD`
+- `ANIO_KEY_ALIAS`
+- `ANIO_KEY_PASSWORD`
+
+Never commit a keystore, password, `key.properties`, API token, or private key to the repository. If all four signing secrets are absent, the current workflow skips APK packaging entirely; it does not produce a debug-signed APK. If only some secrets are configured, the workflow fails closed. A public release must not be declared ready until the persistent certificate is verified and the signed APK passes installability checks.
+
+## Remaining verification limits
+
+- CI can verify source policy, tests, APK structure, alignment, and the APK signer certificate.
+- Actual device installation, Android Keystore availability after restore, and proxy handoff to Telegram require physical-device testing.
+- This baseline is not a formal penetration test or a guarantee that every third-party RSS endpoint is trustworthy.
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/assistant/news_assistant_panel.dart
+==========================================================================================
+import 'package:flutter/material.dart';
+import '../news/article_image.dart';
+import '../news/news_category_style.dart';
+import '../news/article_page.dart';
+import '../news/news_service.dart';
+
+class NewsAssistantPanel extends StatefulWidget {
+  const NewsAssistantPanel({super.key});
+  @override
+  State<NewsAssistantPanel> createState() => _NewsAssistantPanelState();
+}
+
+class _NewsAssistantPanelState extends State<NewsAssistantPanel>
+    with SingleTickerProviderStateMixin {
+  final _query = TextEditingController();
+  late final AnimationController _motion = AnimationController(
+    vsync: this, duration: const Duration(milliseconds: 1800),
+  )..repeat(reverse: true);
+
+  String _normalise(String value) => value.toLowerCase()
+      .replaceAll('ي', 'ی').replaceAll('ك', 'ک')
+      .replaceAll(RegExp(r'[ًٌٍَُِّْـ]'), '')
+      .replaceAll(RegExp(r'[^\u0600-\u06FF\w# ]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  List<dynamic> _search() {
+    final raw = _normalise(_query.text);
+    if (raw.isEmpty) return const [];
+    final query = raw.replaceAll('#', '');
+    const ignored = {'خبر','اخبار','درباره','آخرین','همه','مورد','های','را','از','در'};
+    final terms = query.split(RegExp(r'\s+'))
+        .where((x) => x.length > 1 && !ignored.contains(x)).toSet();
+    final scored = <({dynamic article, int score})>[];
+    for (final article in newsService.articles) {
+      final title = _normalise(article.title.toString());
+      final body = _normalise(article.content.toString());
+      final category = _normalise(article.category.toString());
+      final source = _normalise(article.feedId.toString());
+      final all = '$title $body $category $source';
+      var score = all.contains(query) ? 8 : 0;
+      for (final term in terms) {
+        if (title.contains(term)) score += 5;
+        if (body.contains(term)) score += 2;
+        if (category.contains(term) || source.contains(term)) score += 1;
+      }
+      if (score > 0) scored.add((article: article, score: score));
+    }
+    scored.sort((a,b) => b.score != a.score ? b.score.compareTo(a.score)
+        : b.article.published.compareTo(a.article.published));
+    return scored.take(30).map((x) => x.article).toList();
+  }
+
+  @override
+  void dispose() { _query.dispose(); _motion.dispose(); super.dispose(); }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _search();
+    final hasQuery = _query.text.trim().isNotEmpty;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(color: const Color(0xFF102A49),
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: const Color(0xFF3D78B0))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          AnimatedBuilder(animation: _motion, builder: (context, child) =>
+            Transform.translate(offset: Offset(0, -3 * _motion.value),
+              child: Transform.rotate(angle: (_motion.value - .5) * .08, child: child)),
+            child: Container(width: 76, height: 76,
+              decoration: BoxDecoration(color: const Color(0xFFBFE8FF),
+                borderRadius: BorderRadius.circular(25),
+                boxShadow: const [BoxShadow(color: Color(0x4427B9F2), blurRadius: 18)]),
+              child: Stack(alignment: Alignment.center, children: [
+                const Icon(Icons.smart_toy_rounded, size: 58, color: Color(0xFF12304D)),
+                Positioned(top: 25, child: Row(children: [
+                  _eye(), const SizedBox(width: 10), _eye(),
+                ])),
+              ]))),
+          const SizedBox(width: 13),
+          Expanded(child: Container(padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: const Color(0xFFEAF7FF),
+              borderRadius: BorderRadius.circular(18)),
+            child: const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('چه کمکی می‌توانم بکنم؟',
+                style: TextStyle(color: Color(0xFF12304D), fontWeight: FontWeight.w900)),
+              SizedBox(height: 4),
+              Text('من راهنمای اپ هستم؛ سؤال بپرس یا با #موضوع جست‌وجو کن.',
+                style: TextStyle(color: Color(0xFF45627A), fontSize: 11, height: 1.5)),
+            ]))),
+        ]),
+        const SizedBox(height: 14),
+        TextField(controller: _query, textDirection: TextDirection.rtl,
+          textInputAction: TextInputAction.search,
+          onSubmitted: (_) => setState(() {}),
+          onChanged: (_) => setState(() {}),
+          style: const TextStyle(color: Colors.white, fontSize: 13),
+          decoration: InputDecoration(hintText: 'مثلاً اخبار بنز یا #بنز',
+            hintStyle: const TextStyle(color: Color(0xFF91AFCB), fontSize: 12),
+            prefixIcon: const Icon(Icons.search_rounded, color: Color(0xFF8DD5FF)),
+            suffixIcon: IconButton(onPressed: () { _query.clear(); setState(() {}); },
+              icon: const Icon(Icons.close_rounded, color: Colors.white54)),
+            filled: true, fillColor: const Color(0xFF081B31),
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(17),
+              borderSide: BorderSide.none))),
+        if (!hasQuery) ...[
+          const SizedBox(height: 8),
+          const Text('نمونه جست‌وجو: #بنز  •  #فوتبال  •  #فناوری',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: Color(0xFF9AB6D2), fontSize: 10)),
+        ] else ...[
+          const SizedBox(height: 10),
+          Text('${results.length} خبر مرتبط از منابع دریافت‌شده',
+            textDirection: TextDirection.rtl,
+            style: const TextStyle(color: Color(0xFF8DD5FF), fontSize: 11,
+              fontWeight: FontWeight.w700)),
+          if (results.isEmpty)
+            const Padding(padding: EdgeInsets.symmetric(vertical: 12),
+              child: Text('خبری با این عبارت در خبرهای دریافت‌شده پیدا نشد. منابع را به‌روزرسانی کن.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white70, fontSize: 12)))
+          else
+            ...results.take(6).map((article) => Padding(
+              padding: const EdgeInsets.only(top: 9),
+              child: NewsCategoryFrame(
+                category: article.category.toString(),
+                title: article.title.toString(),
+                content: article.content.toString(),
+                feedId: article.feedId.toString(),
+                child: InkWell(
+                onTap: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => ArticlePage(article))),
+                borderRadius: BorderRadius.circular(14),
+                child: Container(padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: const Color(0xFF17385B),
+                    borderRadius: BorderRadius.circular(14)),
+                  child: Row(children: [
+                    ClipRRect(borderRadius: BorderRadius.circular(9),
+                      child: SizedBox(width: 64, height: 54,
+                        child: ArticleImage(imageUrl: article.image as String?,
+                          articleUrl: article.link as String))),
+                    const SizedBox(width: 9),
+                    Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(article.title.toString(), maxLines: 2,
+                          overflow: TextOverflow.ellipsis, textDirection: TextDirection.rtl,
+                          style: const TextStyle(color: Colors.white, fontSize: 11,
+                            fontWeight: FontWeight.w800)),
+                        const SizedBox(height: 4),
+                        Text(article.feedId.toString(),
+                          style: const TextStyle(color: Color(0xFF8DD5FF), fontSize: 9)),
+                      ])),
+                    const Icon(Icons.chevron_left_rounded, color: Colors.white54),
+                  ]))),
+              )))
+        ],
+      ]),
+    );
+  }
+
+  Widget _eye() => Container(width: 9, height: 12,
+    decoration: BoxDecoration(color: const Color(0xFF12304D),
+      borderRadius: BorderRadius.circular(8)));
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/extra/feed_url_validator.dart
+==========================================================================================
+/// Validates user-supplied RSS/Atom feed URLs before they are persisted.
+Uri? parseFeedUri(String raw) {
+  final uri = Uri.tryParse(raw.trim());
+  if (uri == null ||
+      !uri.hasAuthority ||
+      uri.host.isEmpty ||
+      uri.scheme.toLowerCase() != 'https' ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/extra/ludo_rules.dart
+==========================================================================================
+/// Returns the next player after a Ludo roll with no legal move.
+/// A six grants another roll, even when every pawn would overshoot the finish.
+int nextLudoTurnAfterNoMove(int currentTurn, int diceRoll) =>
+    diceRoll == 6 ? currentTurn : 1 - currentTurn;
+
+/// Returns indexes of pawns that can legally move for [roll].
+/// A pawn at home (-1) may leave only on six; a pawn must finish exactly.
+List<int> legalLudoPawnIndices(List<int> pawns, int roll, {int finish = 57}) {
+  if (roll < 1 || roll > 6) return <int>[];
+  return <int>[
+    for (var index = 0; index < pawns.length; index++)
+      if ((pawns[index] == -1 && roll == 6) ||
+          (pawns[index] >= 0 &&
+              pawns[index] < finish &&
+              pawns[index] + roll <= finish))
+        index,
+  ];
+}
+
+/// Maps a player's progress onto the shared 52-square track.
+/// Returns null for home, finished pawns, or illegal/overshooting moves.
+int? ludoLandingSquare({
+  required int progress,
+  required int roll,
+  required int startOffset,
+  int finish = 57,
+  int trackLength = 52,
+}) {
+  if (roll < 1 || roll > 6 || progress < 0 || progress >= finish) return null;
+  final next = progress + roll;
+  if (next > finish || next >= 52) return null;
+  return (startOffset + next) % trackLength;
+}
+
+/// Finds opponent pawns to capture on a non-safe shared track square.
+List<int> ludoCaptureTargets({
+  required List<int> opponentProgress,
+  required int landingSquare,
+  required int opponentStartOffset,
+  required Set<int> safeSquares,
+  int trackLength = 52,
+}) {
+  if (safeSquares.contains(landingSquare)) return <int>[];
+  final targets = <int>[];
+  for (var index = 0; index < opponentProgress.length; index++) {
+    final progress = opponentProgress[index];
+    if (progress < 0 || progress >= 52) continue;
+    final square = (opponentStartOffset + progress) % trackLength;
+    if (square == landingSquare) targets.add(index);
+  }
+  return targets;
+}
+
+
+
+==========================================================================================
+FILE: .anio_overlay/lib/features/extra/portal_source_mapping.dart
+==========================================================================================
+/// Shared category/source mapping for ANIO discovery portals.
+bool matchesAnioPortal({
+  required String kind,
+  required String category,
+  required String sourceId,
+}) {
+  final normalizedKind = kind.trim().toLowerCase();
+  final normalizedCategory = category.trim().toLowerCase();
+  final normalizedId = sourceId.trim().toLowerCase();
+  bool hasAny(String value, List<String> tokens) =>
+      tokens.any(value.contains);
+
+  switch (normalizedKind) {
+    case 'art':
+      return hasAny(normalizedCategory, const ['هنر', 'فرهنگ']) ||
+          hasAny(normalizedId, const [
+            'roozrang', 'artymag', 'irancartoon', 'farsshowcase',
+          ]);
+    case 'jobs':
+      return hasAny(normalizedCategory, const ['استخدام', 'شغل', 'کاریابی']) ||
+          hasAny(normalizedId, const ['iranestekhdam', 'job', 'career']);
+    case 'video':
+      return hasAny(normalizedCategory, const ['فناوری', 'تکنولوژی', 'آموزشی', 'ویدئو']) ||
+          hasAny(normalizedId, const [
+            'zoomit', 'zoomg', 'zoomtech', 'farnet', 'gadget', 'ted', 'video',
+          ]);
+    default:
+      return false;
+  }
+}
+
