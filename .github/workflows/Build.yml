@@ -17,6 +17,7 @@ on:
     branches: [main, master]
   push:
     branches: [main, master, anio-redesign-phase-1]
+    tags: ['v*']
 
 # A unique group per run prevents GitHub from replacing queued runs.
 # Do not cancel active or pending builds; every commit gets its own result.
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write # Needed for signed tag releases; build artifacts remain separately uploaded.
 
 jobs:
   build:
@@ -175,6 +176,14 @@ jobs:
           PY
           echo "ANIO version: 0.2.1 (versionCode 3)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Validate release tag against the app version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          APP_VERSION="$(sed -n 's/^version: \\([0-9][^+ ]*\\)+.*/\\1/p' pubspec.yaml | head -n1)"
+          [[ -n "$APP_VERSION" ]] || { echo "::error::Could not read ANIO version from pubspec.yaml"; exit 1; }
+          [[ "$GITHUB_REF_NAME" == "v$APP_VERSION" ]] || { echo "::error::Tag $GITHUB_REF_NAME does not match app version v$APP_VERSION; update the ANIO version before tagging."; exit 1; }
+          echo "Validated release tag: $GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Set ANIO application identity
         run: |
           python3 - <<'PY'
@@ -307,7 +316,7 @@ jobs:
           ANIO_KEYSTORE_PASSWORD: ${{ secrets.ANIO_KEYSTORE_PASSWORD }}
           ANIO_KEY_ALIAS: ${{ secrets.ANIO_KEY_ALIAS }}
           ANIO_KEY_PASSWORD: ${{ secrets.ANIO_KEY_PASSWORD }}
-          REQUESTED_BUILD_MODE: ${{ github.event.inputs.build_mode || 'debug' }}
+          REQUESTED_BUILD_MODE: ${{ startsWith(github.ref, 'refs/tags/v') && 'release' || github.event.inputs.build_mode || 'debug' }}
         run: |
           python3 - <<'PY'
           import base64, os, re
@@ -422,7 +431,7 @@ jobs:
           test -f android/key.properties
           echo "- APK signing: persistent ANIO upload key (release)" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build and verify ANIO ARM64 APK with signing helper
+      - name: Build and verify ANIO universal multi-ABI APK with signing helper
         id: apk
         if: steps.signing.outputs.ready == 'true' || steps.signing.outputs.ready == 'debug'
         env:
@@ -453,6 +462,19 @@ jobs:
             src/mustang720/build/app/outputs/flutter-apk/Anio.apk
             src/mustang720/Anio.apk.sha256
           if-no-files-found: error
+
+      - name: Publish signed ANIO GitHub Release
+        if: success() && startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.ready == 'true' && steps.apk.outcome == 'success'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ANIO ${{ github.ref_name }}
+          files: |
+            src/mustang720/build/app/outputs/flutter-apk/Anio.apk
+            src/mustang720/Anio.apk.sha256
+          generate_release_notes: true
+          draft: false
+          prerelease: false
 
       - name: Package extracted Android source for audit
         if: success()
